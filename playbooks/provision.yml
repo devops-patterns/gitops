@@ -1,0 +1,82 @@
+---
+# Fresh server:    make provision ENV=staging INITIAL_USER=root
+# After that:      make provision ENV=staging
+#
+# INITIAL_USER triggers bootstrap play (connect as root:22, create deploy user,
+# harden sshd). Without INITIAL_USER only the main play runs as deploy@SSH_PORT.
+
+- name: Bootstrap — create deploy user and harden SSH
+  hosts: webservers
+  become: true
+  gather_facts: false
+  vars:
+    ansible_user: "{{ lookup('env', 'INITIAL_USER') }}"
+    ansible_port: "{{ lookup('env', 'INITIAL_PORT') | default('22', true) }}"
+    deploy_user: "{{ lookup('env', 'DEPLOY_USER') }}"
+    deploy_user_ssh_key: "{{ lookup('env', 'DEPLOY_SSH_PUBLIC_KEY') }}"
+  pre_tasks:
+    - name: Skip bootstrap if INITIAL_USER not set
+      ansible.builtin.meta: end_play
+      when: lookup('env', 'INITIAL_USER') | length == 0
+    - name: Skip bootstrap in check mode
+      ansible.builtin.meta: end_play
+      when: ansible_check_mode
+  tasks:
+    - name: Create deploy user
+      ansible.builtin.user:
+        name: "{{ deploy_user }}"
+        shell: /bin/bash
+        groups: sudo
+        append: true
+        create_home: true
+        # "*" = no password auth possible, but account is NOT locked.
+        # Default useradd leaves shadow field as "!" (locked) which sshd+PAM
+        # refuses even for key-based auth.
+        password: "*"
+
+    - name: Set authorized key for deploy user
+      ansible.posix.authorized_key:
+        user: "{{ deploy_user }}"
+        key: "{{ deploy_user_ssh_key }}"
+        state: present
+      when: deploy_user_ssh_key | default('') | length > 0
+
+    - name: Allow deploy user to sudo without password
+      ansible.builtin.copy:
+        content: "{{ deploy_user }} ALL=(ALL) NOPASSWD:ALL\n"
+        dest: "/etc/sudoers.d/{{ deploy_user }}"
+        mode: "0440"
+        validate: "visudo -cf %s"
+
+    - name: Harden sshd (port, no root, no passwords)
+      ansible.builtin.include_role:
+        name: common
+        tasks_from: sshd.yml
+
+    - name: Wait for sshd on new port
+      ansible.builtin.wait_for:
+        host: "{{ ansible_host }}"
+        port: "{{ ssh_port }}"
+        timeout: 60
+        state: started
+      delegate_to: localhost
+      become: false
+
+- name: Provision server
+  hosts: webservers
+  become: true
+
+  roles:
+    - common
+    - docker
+    - traefik
+    - monitoring
+
+  post_tasks:
+    # Host-level AWS credentials so restore-db works before any stack exists.
+    # Project backup cron jobs are set up by `make deploy-stacks` instead.
+    - name: Setup AWS credentials for S3 (host-level)
+      ansible.builtin.include_role:
+        name: backup
+        tasks_from: setup-aws.yml
+      when: backup_s3_access_key | default('') | length > 0

@@ -1,0 +1,15 @@
+---
+- name: Create backup directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - "{{ backup_base_dir }}"
+    - "{{ backup_base_dir }}/scripts"
+
+- name: Deploy backup scripts for projects
+  ansible.builtin.include_tasks: setup-project-backup.yml
+  loop: "{{ active_projects }}"
+  loop_control:
+    loop_var: backup_project

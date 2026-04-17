@@ -1,0 +1,6 @@
+---
+uptime_kuma_version: "1"
+beszel_version: latest
+monitoring_domain_uptime: "uptime.{{ base_domain }}"
+monitoring_domain_beszel: "beszel.{{ base_domain }}"
+traefik_network_name: traefik-ingress

@@ -1,0 +1,17 @@
+---
+- name: Run backup for a project
+  hosts: webservers
+  become: true
+
+  tasks:
+    - name: Validate project parameter
+      ansible.builtin.assert:
+        that:
+          - project is defined
+          - project | length > 0
+        fail_msg: "Variable 'project' must be defined. Use -e 'project=laravel'"
+
+    - name: Run backup
+      ansible.builtin.include_role:
+        name: backup
+        tasks_from: run-backup.yml

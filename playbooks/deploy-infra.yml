@@ -1,0 +1,8 @@
+---
+- name: Deploy/update infrastructure services
+  hosts: webservers
+  become: true
+
+  roles:
+    - traefik
+    - monitoring

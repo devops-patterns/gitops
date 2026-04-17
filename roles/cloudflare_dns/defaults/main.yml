@@ -1,0 +1,9 @@
+---
+cloudflare_api_token: ""
+cloudflare_zone_name: "{{ base_domain }}"
+dns_records: []
+# - name: example.com
+#   type: A
+#   content: "1.2.3.4"
+#   proxied: true
+#   ttl: 1  # 1 = auto (Cloudflare resolves to ~300s for non-proxied)

@@ -1,0 +1,5 @@
+---
+docker_edition: ce
+docker_compose_plugin: true
+swarm_advertise_addr: "{{ ansible_default_ipv4.address }}"
+traefik_network_name: traefik-ingress

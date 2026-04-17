@@ -1,0 +1,79 @@
+---
+- name: Create Traefik directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - /opt/traefik
+    - /opt/traefik/config
+
+- name: Generate dashboard password hash (via httpd:alpine)
+  ansible.builtin.command:
+    argv:
+      - docker
+      - run
+      - --rm
+      - httpd:alpine
+      - htpasswd
+      - -nb
+      - "{{ traefik_dashboard_user }}"
+      - "{{ traefik_dashboard_password }}"
+  register: traefik_htpasswd
+  changed_when: false
+  when:
+    - traefik_dashboard_enabled | bool
+    - traefik_dashboard_password | length > 0
+
+- name: Extract dashboard password hash
+  ansible.builtin.set_fact:
+    traefik_dashboard_password_hash: "{{ traefik_htpasswd.stdout.split(':', 1)[1] }}"
+  when:
+    - traefik_dashboard_enabled | bool
+    - traefik_dashboard_password | length > 0
+
+- name: Template Traefik configuration
+  ansible.builtin.template:
+    src: traefik.yml.j2
+    dest: /opt/traefik/config/traefik.yml
+    mode: "0644"
+  register: traefik_config
+
+- name: Template Traefik docker-compose
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: /opt/traefik/docker-compose.yml
+    mode: "0644"
+  register: traefik_compose
+
+- name: Create traefik-config Docker volume
+  community.docker.docker_volume:
+    name: traefik_traefik-config
+    state: present
+
+- name: Copy Traefik config to volume
+  ansible.builtin.command: >
+    docker run --rm
+    -v /opt/traefik/config/traefik.yml:/src/traefik.yml:ro
+    -v traefik_traefik-config:/dest
+    alpine cp /src/traefik.yml /dest/traefik.yml
+  when: traefik_config.changed
+
+- name: Deploy Traefik stack
+  ansible.builtin.command: >
+    docker stack deploy
+    -c /opt/traefik/docker-compose.yml
+    traefik
+  when: traefik_config.changed or traefik_compose.changed
+
+- name: Ensure Traefik stack is deployed
+  ansible.builtin.command: docker stack ls --format '{{ '{{' }}.Name{{ '}}' }}'
+  register: stack_list
+  changed_when: false
+
+- name: Deploy Traefik stack (initial)
+  ansible.builtin.command: >
+    docker stack deploy
+    -c /opt/traefik/docker-compose.yml
+    traefik
+  when: "'traefik' not in stack_list.stdout"

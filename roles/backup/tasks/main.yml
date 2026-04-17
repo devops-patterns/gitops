@@ -1,0 +1,8 @@
+---
+- name: Setup AWS credentials for S3
+  ansible.builtin.include_tasks: setup-aws.yml
+  when: backup_s3_access_key | default('') | length > 0
+
+- name: Setup backup cron jobs
+  ansible.builtin.include_tasks: setup-cron.yml
+  when: backup_enabled | default(false)

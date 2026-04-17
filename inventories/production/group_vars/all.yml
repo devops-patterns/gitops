@@ -1,0 +1,54 @@
+---
+env: production
+
+# Deploy user — used by all roles for file ownership and remote SSH user
+deploy_user: "{{ lookup('env', 'DEPLOY_USER') }}"
+
+# Base domain — all service domains are derived from this
+base_domain: "{{ lookup('env', 'BASE_DOMAIN') }}"
+
+# Active projects to deploy
+active_projects:
+  - laravel
+
+# SSH — port for hardened sshd, read from SSH_PORT in .env
+ssh_port: "{{ lookup('env', 'SSH_PORT') }}"
+
+# Admin SSH keys — added to deploy user alongside DEPLOY_SSH_PUBLIC_KEY.
+# Single key: set ADMIN_SSH_PUBLIC_KEY in .env. Multiple keys: add literals below.
+# Example:
+#   - "ssh-ed25519 AAAA... user@example.com"
+admin_ssh_keys: "{{ [lookup('env', 'ADMIN_SSH_PUBLIC_KEY')] if lookup('env', 'ADMIN_SSH_PUBLIC_KEY') | length > 0 else [] }}"
+
+# Firewall
+ufw_allowed_ports:
+  - "{{ ssh_port }}"
+  - 80
+  - 443
+
+# Backup
+backup_enabled: true
+backup_bucket: "{{ lookup('env', 'S3_BUCKET') }}"
+backup_s3_endpoint: "{{ lookup('env', 'S3_ENDPOINT') }}"
+backup_s3_access_key: "{{ lookup('env', 'S3_ACCESS_KEY') }}"
+backup_s3_secret_key: "{{ lookup('env', 'S3_SECRET_KEY') }}"
+
+# Monitoring — Uptime Kuma + Beszel hub only run on staging.
+# Beszel agents are installed per-host manually after hub is configured.
+monitoring_enabled: false
+
+# Cloudflare
+cloudflare_api_token: "{{ lookup('env', 'CLOUDFLARE_API_TOKEN') }}"
+
+# Extra DNS records (optional, added to auto-collected ones)
+# dns_records_extra:
+#   - name: "custom.{{ base_domain }}"
+#     type: A
+#     content: "{{ ansible_host }}"
+#     proxied: true
+
+# Traefik
+traefik_acme_email: "{{ lookup('env', 'ACME_EMAIL') }}"
+traefik_dashboard_enabled: true
+traefik_dashboard_user: "{{ lookup('env', 'TRAEFIK_DASHBOARD_USER') }}"
+traefik_dashboard_password: "{{ lookup('env', 'TRAEFIK_DASHBOARD_PASSWORD') }}"

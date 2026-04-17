@@ -1,0 +1,7 @@
+---
+backup_base_dir: /opt/backups
+backup_retention_days: 30
+backup_bucket: ""
+backup_s3_endpoint: ""
+backup_s3_access_key: ""
+backup_s3_secret_key: ""

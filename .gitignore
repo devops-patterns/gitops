@@ -1,0 +1,9 @@
+*.retry
+.env
+.vault-pass
+deploy_key
+deploy_key.pub
+*.pyc
+__pycache__/
+.molecule/
+.venv/

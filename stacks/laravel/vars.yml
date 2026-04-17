@@ -1,0 +1,17 @@
+---
+project_name: laravel
+image_repo: ghcr.io/devops-patterns/laravel
+
+# Domains per environment (derived from base_domain, can be overridden)
+domains:
+  production: "laravel.{{ base_domain }}"
+  staging: "laravel-staging.{{ base_domain }}"
+
+# Database
+db_engine: pgsql
+db_name: laravel
+db_user: laravel
+
+# Backup (production only)
+backup_schedule: "0 2 * * *"  # Daily at 2:00 AM
+backup_retention_days: 30

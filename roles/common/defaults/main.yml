@@ -1,0 +1,21 @@
+---
+# Deploy user (deploy_user itself is in inventory group_vars — used by multiple roles)
+deploy_user_shell: /bin/bash
+deploy_user_ssh_key: "{{ lookup('env', 'DEPLOY_SSH_PUBLIC_KEY') }}"
+admin_ssh_keys: []
+
+# Timezone
+timezone: UTC
+
+# Base packages
+common_packages:
+  - htop
+  - curl
+  - git
+  - unzip
+  - apt-transport-https
+  - ca-certificates
+  - gnupg
+  - lsb-release
+  - update-notifier-common  # adds "N updates available" to MOTD login banner
+  - landscape-common        # adds "System information as of ..." with CPU/RAM/disk to MOTD

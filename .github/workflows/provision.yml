@@ -1,0 +1,68 @@
+name: Provision Server
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Target environment"
+        required: true
+        type: choice
+        options:
+          - staging
+          - production
+      initial_user:
+        description: "Initial SSH user for fresh server (root). Leave empty for existing servers."
+        required: false
+        type: string
+      initial_port:
+        description: "Initial SSH port for fresh server (22). Leave empty for existing servers."
+        required: false
+        type: string
+
+jobs:
+  provision:
+    name: Provision ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Ansible
+        run: pip install ansible
+
+      - name: Install Galaxy collections
+        run: ansible-galaxy collection install -r requirements.yml
+
+      - name: Setup SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
+
+      - name: Run provision playbook
+        run: |
+          ansible-playbook playbooks/provision.yml \
+            -i inventories/${{ inputs.environment }}/hosts.yml
+        env:
+          PROD_HOST: ${{ secrets.PROD_HOST }}
+          STAGING_HOST: ${{ secrets.STAGING_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER || 'deploy' }}
+          SSH_PORT: ${{ vars.SSH_PORT || '22' }}
+          DEPLOY_SSH_PUBLIC_KEY: ${{ secrets.DEPLOY_SSH_PUBLIC_KEY }}
+          ADMIN_SSH_PUBLIC_KEY: ${{ vars.ADMIN_SSH_PUBLIC_KEY }}
+          INITIAL_USER: ${{ inputs.initial_user }}
+          INITIAL_PORT: ${{ inputs.initial_port }}
+          ACME_EMAIL: ${{ vars.ACME_EMAIL }}
+          S3_BUCKET: ${{ vars.S3_BUCKET }}
+          S3_ENDPOINT: ${{ vars.S3_ENDPOINT }}
+          S3_ACCESS_KEY: ${{ secrets.S3_ACCESS_KEY }}
+          S3_SECRET_KEY: ${{ secrets.S3_SECRET_KEY }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          TRAEFIK_DASHBOARD_USER: ${{ vars.TRAEFIK_DASHBOARD_USER }}
+          TRAEFIK_DASHBOARD_PASSWORD: ${{ secrets.TRAEFIK_DASHBOARD_PASSWORD }}

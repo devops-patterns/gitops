@@ -1,0 +1,82 @@
+#!/bin/bash
+set -euo pipefail
+
+PROJECT="{{ project_name }}"
+DB_USER="{{ db_user }}"
+DB_NAME="{{ db_name }}"
+BACKUP_BASE="{{ backup_base_dir }}"
+RETENTION_DAYS="{{ backup_retention_days }}"
+S3_BUCKET="{{ backup_bucket }}"
+
+REASON="${1:-scheduled}"
+TIMESTAMP=$(date +%Y%m%d_%H%M%S)
+BACKUP_NAME="${REASON}_${TIMESTAMP}"
+PROJECT_DIR="${BACKUP_BASE}/${PROJECT}"
+BACKUP_DIR="${PROJECT_DIR}/${BACKUP_NAME}"
+
+echo "[$(date)] Starting backup: ${PROJECT} (${REASON})"
+mkdir -p "${BACKUP_DIR}"
+
+# Find the database container
+DB_CONTAINER=$(docker ps -q -f "name=${PROJECT}_db" | head -1)
+if [ -z "$DB_CONTAINER" ]; then
+    echo "ERROR: Database container not found for ${PROJECT}"
+    exit 1
+fi
+
+# Database backup (custom format, built-in compression, no ownership metadata)
+echo "[$(date)] Backing up database..."
+docker exec "$DB_CONTAINER" pg_dump -U "$DB_USER" -Fc --no-owner "$DB_NAME" > "${BACKUP_DIR}/db.dump"
+
+# Storage backup (Laravel storage/app/public)
+STORAGE_VOLUME="${PROJECT}_storage"
+VOLUME_PATH=$(docker volume inspect "$STORAGE_VOLUME" --format '{{ '{{' }}.Mountpoint{{ '}}' }}' 2>/dev/null || true)
+if [ -n "$VOLUME_PATH" ] && [ -d "$VOLUME_PATH" ]; then
+    echo "[$(date)] Backing up storage files..."
+    tar czf "${BACKUP_DIR}/storage.tar.gz" -C "$VOLUME_PATH" .
+else
+    echo "[$(date)] No storage volume found, skipping file backup"
+fi
+
+# Metadata
+cat > "${BACKUP_DIR}/meta.json" <<METAEOF
+{
+  "project": "${PROJECT}",
+  "reason": "${REASON}",
+  "timestamp": "${TIMESTAMP}",
+  "date": "$(date -Iseconds)"
+}
+METAEOF
+
+# Local "latest" symlink — updated only after successful dump (set -e guards this)
+ln -sfn "${BACKUP_NAME}" "${PROJECT_DIR}/latest"
+
+# Upload to S3
+if [ -n "$S3_BUCKET" ]; then
+    echo "[$(date)] Uploading to S3..."
+{% if backup_s3_endpoint %}
+    AWS_ENDPOINT="--endpoint-url {{ backup_s3_endpoint }}"
+{% else %}
+    AWS_ENDPOINT=""
+{% endif %}
+    S3_PREFIX="s3://${S3_BUCKET}/${PROJECT}"
+
+    # History: timestamped directory
+    aws s3 sync ${AWS_ENDPOINT} \
+        "${BACKUP_DIR}" \
+        "${S3_PREFIX}/${BACKUP_NAME}/"
+
+    # Latest pointer: mirror of the just-made backup under a fixed prefix.
+    # --delete removes leftovers from the previous "latest" contents.
+    aws s3 sync ${AWS_ENDPOINT} --delete \
+        "${BACKUP_DIR}" \
+        "${S3_PREFIX}/latest/"
+fi
+
+# Rotate local timestamped backups. `-type d` skips the `latest` symlink
+# (it is -type l). `-mindepth 1` excludes the project dir itself.
+echo "[$(date)] Rotating local backups older than ${RETENTION_DAYS} days..."
+find "${PROJECT_DIR}" -mindepth 1 -maxdepth 1 -type d \
+    -mtime "+${RETENTION_DAYS}" -exec rm -rf {} +
+
+echo "[$(date)] Backup complete: ${BACKUP_NAME}"

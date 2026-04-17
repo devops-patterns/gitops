@@ -1,0 +1,51 @@
+name: Deploy Infrastructure
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Target environment"
+        required: true
+        type: choice
+        options:
+          - staging
+          - production
+
+jobs:
+  deploy:
+    name: Deploy infra to ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Ansible
+        run: pip install ansible
+
+      - name: Install Galaxy collections
+        run: ansible-galaxy collection install -r requirements.yml
+
+      - name: Setup SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
+
+      - name: Run deploy-infra playbook
+        run: |
+          ansible-playbook playbooks/deploy-infra.yml \
+            -i inventories/${{ inputs.environment }}/hosts.yml
+        env:
+          PROD_HOST: ${{ secrets.PROD_HOST }}
+          STAGING_HOST: ${{ secrets.STAGING_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER || 'deploy' }}
+          SSH_PORT: ${{ vars.SSH_PORT || '22' }}
+          ACME_EMAIL: ${{ vars.ACME_EMAIL }}
+          TRAEFIK_DASHBOARD_USER: ${{ vars.TRAEFIK_DASHBOARD_USER }}
+          TRAEFIK_DASHBOARD_PASSWORD: ${{ secrets.TRAEFIK_DASHBOARD_PASSWORD }}

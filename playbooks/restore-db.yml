@@ -1,0 +1,23 @@
+---
+- name: Restore database from S3 backup
+  hosts: webservers
+  become: true
+
+  tasks:
+    - name: Validate parameters
+      ansible.builtin.assert:
+        that:
+          - project is defined
+          - project | length > 0
+        fail_msg: "Variable 'project' must be defined. Use -e 'project=laravel'"
+
+    - name: Setup AWS credentials
+      ansible.builtin.include_role:
+        name: backup
+        tasks_from: setup-aws.yml
+      when: backup_s3_access_key | default('') | length > 0
+
+    - name: Restore database
+      ansible.builtin.include_role:
+        name: backup
+        tasks_from: restore-db.yml

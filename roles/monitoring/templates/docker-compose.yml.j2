@@ -1,0 +1,50 @@
+version: "3.8"
+
+services:
+  uptime-kuma:
+    image: louislam/uptime-kuma:{{ uptime_kuma_version }}
+    volumes:
+      - uptime-kuma-data:/app/data
+    networks:
+      - traefik-ingress
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.role == manager
+      restart_policy:
+        condition: on-failure
+      labels:
+        - "traefik.enable=true"
+        - "traefik.http.routers.uptime-kuma.rule=Host(`{{ monitoring_domain_uptime }}`)"
+        - "traefik.http.routers.uptime-kuma.entrypoints=websecure"
+        - "traefik.http.routers.uptime-kuma.tls.certresolver=letsencrypt"
+        - "traefik.http.services.uptime-kuma.loadbalancer.server.port=3001"
+
+  beszel:
+    image: henrygd/beszel:{{ beszel_version }}
+    volumes:
+      - beszel-data:/beszel_data
+    networks:
+      - traefik-ingress
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.role == manager
+      restart_policy:
+        condition: on-failure
+      labels:
+        - "traefik.enable=true"
+        - "traefik.http.routers.beszel.rule=Host(`{{ monitoring_domain_beszel }}`)"
+        - "traefik.http.routers.beszel.entrypoints=websecure"
+        - "traefik.http.routers.beszel.tls.certresolver=letsencrypt"
+        - "traefik.http.services.beszel.loadbalancer.server.port=8090"
+
+volumes:
+  uptime-kuma-data:
+  beszel-data:
+
+networks:
+  traefik-ingress:
+    external: true

@@ -1,0 +1,28 @@
+---
+- name: Create monitoring directory
+  ansible.builtin.file:
+    path: /opt/monitoring
+    state: directory
+    mode: "0755"
+  when: monitoring_enabled
+
+- name: Template monitoring docker-compose
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: /opt/monitoring/docker-compose.yml
+    mode: "0644"
+  register: monitoring_compose
+  when: monitoring_enabled
+
+- name: Check if monitoring stack is deployed
+  ansible.builtin.command: docker stack ls --format '{{ '{{' }}.Name{{ '}}' }}'
+  register: stack_list
+  changed_when: false
+  when: monitoring_enabled
+
+- name: Deploy monitoring stack
+  ansible.builtin.command: >
+    docker stack deploy
+    -c /opt/monitoring/docker-compose.yml
+    monitoring
+  when: monitoring_enabled and (monitoring_compose.changed or 'monitoring' not in stack_list.stdout)

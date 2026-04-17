@@ -1,0 +1,8 @@
+---
+- name: "{{ dns_project }} | Load project vars"
+  ansible.builtin.include_vars:
+    file: "{{ playbook_dir }}/../stacks/{{ dns_project }}/vars.yml"
+
+- name: "{{ dns_project }} | Add project domain to dns_records"
+  ansible.builtin.set_fact:
+    dns_records: "{{ dns_records + [{'name': domains[env], 'type': 'A', 'content': ansible_host, 'proxied': true}] }}"

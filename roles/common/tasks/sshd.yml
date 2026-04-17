@@ -1,0 +1,24 @@
+---
+- name: Configure sshd
+  ansible.builtin.template:
+    src: sshd_config.j2
+    dest: /etc/ssh/sshd_config
+    mode: "0644"
+    validate: "sshd -t -f %s"
+  register: sshd_config_result
+
+# Ubuntu 22.04+ uses socket activation — ssh.socket holds the listen fd on
+# port 22 and sshd inherits it, ignoring `Port` from sshd_config. We disable
+# the socket and run sshd.service standalone so it honors our config.
+#
+# All systemctl work is deferred via async+sleep so the current task returns
+# (and ansible disconnects gracefully) before sshd kills our session.
+- name: Switch to standalone sshd and apply new config
+  ansible.builtin.shell: |
+    sleep 3
+    systemctl disable --now ssh.socket 2>/dev/null || true
+    systemctl enable ssh.service
+    systemctl restart ssh.service
+  async: 60
+  poll: 0
+  when: sshd_config_result.changed
