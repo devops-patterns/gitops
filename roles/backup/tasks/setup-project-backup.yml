@@ -8,16 +8,21 @@
     path: "{{ backup_base_dir }}/{{ project_name }}"
     state: directory
     mode: "0755"
+    owner: "{{ deploy_user }}"
+    group: "{{ deploy_user }}"
 
 - name: "{{ backup_project }} | Template backup script"
   ansible.builtin.template:
     src: backup-script.sh.j2
     dest: "{{ backup_base_dir }}/scripts/backup-{{ project_name }}.sh"
     mode: "0755"
+    owner: "{{ deploy_user }}"
+    group: "{{ deploy_user }}"
 
 - name: "{{ backup_project }} | Setup cron job"
   ansible.builtin.cron:
     name: "backup-{{ project_name }}"
+    user: "{{ deploy_user }}"
     job: "{{ backup_base_dir }}/scripts/backup-{{ project_name }}.sh scheduled >> /var/log/backup-{{ project_name }}.log 2>&1"
     minute: "{{ backup_schedule.split(' ')[0] }}"
     hour: "{{ backup_schedule.split(' ')[1] }}"

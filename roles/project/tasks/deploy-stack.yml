@@ -1,7 +1,6 @@
 ---
-# gitops kладёт только "скелет" проектного стека: директория, compose (managed),
-# .env.example (шаблон). Заполнение .env, создание сетей секретов, docker login
-# и сам docker stack deploy — на стороне проекта (ручной первый запуск + CI).
+# gitops кладёт compose-файл проектного стека. Секреты и переменные окружения
+# приходят из CI (GitHub secrets/variables) при docker stack deploy.
 
 - name: "{{ current_project }} | Load project vars"
   ansible.builtin.include_vars:
@@ -19,14 +18,6 @@
   ansible.builtin.template:
     src: "{{ playbook_dir }}/../stacks/{{ current_project }}/templates/docker-compose.yml.j2"
     dest: "{{ stacks_base_dir }}/{{ project_name }}/docker-compose.yml"
-    mode: "0640"
-    owner: "{{ deploy_user }}"
-    group: "{{ deploy_user }}"
-
-- name: "{{ current_project }} | Template .env.example"
-  ansible.builtin.template:
-    src: "{{ playbook_dir }}/../stacks/{{ current_project }}/templates/.env.example.j2"
-    dest: "{{ stacks_base_dir }}/{{ project_name }}/.env.example"
     mode: "0640"
     owner: "{{ deploy_user }}"
     group: "{{ deploy_user }}"
