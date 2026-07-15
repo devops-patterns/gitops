@@ -51,19 +51,16 @@
     state: present
   when: deploy_user_ssh_key | length > 0
 
-- name: Add admin SSH keys to deploy user
-  ansible.posix.authorized_key:
-    user: "{{ deploy_user }}"
-    key: "{{ item }}"
-    state: present
-  loop: "{{ admin_ssh_keys }}"
-
 - name: Allow deploy user to sudo without password
   ansible.builtin.copy:
     content: "{{ deploy_user }} ALL=(ALL) NOPASSWD:ALL\n"
     dest: "/etc/sudoers.d/{{ deploy_user }}"
     mode: "0440"
     validate: "visudo -cf %s"
+
+# Human operator accounts (separate from the CI deploy user) — opt-in via admin_users
+- name: Create admin users
+  ansible.builtin.include_tasks: admin-users.yml
 
 # SSH hardening
 - name: Configure sshd

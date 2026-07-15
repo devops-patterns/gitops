@@ -4,39 +4,45 @@
 
 ## Что делает
 
-- **Провизионинг серверов с нуля** — deploy-юзер, SSH hardening, firewall, fail2ban, Docker Swarm, Traefik + TLS, мониторинг
-- **Шаблоны проектных стеков** — раскладывает `docker-compose.yml` + `.env.example` в `/opt/stacks/<project>/`
+- **Провизионинг серверов с нуля** — deploy-юзер (CI) + именные админ-аккаунты, SSH hardening, firewall, fail2ban, Docker Swarm, Traefik + TLS, мониторинг
+- **Шаблоны проектных стеков** — раскладывает `docker-compose.yml` в `/opt/stacks/<project>/`
 - **Бэкапы** — cron-джобы по расписанию из `stacks/<project>/vars.yml`, архивы в S3/R2
 - **Восстановление** — restore БД из S3-бэкапа на staging (`make restore-db`)
 - **DNS** — обновление записей в Cloudflare через API
 
 **Границы ответственности:**
-- gitops знает про **инфру** (сервер, сеть, TLS, бэкапы) и **скелет** проектного стека (compose, env template).
-- Проект сам знает про **свои образы, реестр, финальные значения env, деплой-пайплайн**.
+- gitops знает про **инфру** (сервер, сеть, TLS, бэкапы) и **compose-шаблон** проектного стека.
+- Проект сам знает про **свои образы, реестр, секреты, переменные окружения, деплой-пайплайн**.
 
-## Flow первого деплоя проекта
+## Flow деплоя проекта
 
-После `make provision` gitops положил в `/opt/stacks/laravel/`:
-- `docker-compose.yml` — готовый стек (managed by gitops, обновляется при каждом `deploy-stacks`)
-- `.env.example` — шаблон с пустыми `APP_KEY`, `DB_PASSWORD`, `REDIS_PASSWORD`
+gitops кладёт в `/opt/stacks/laravel/docker-compose.yml` инфра-скелет стека:
+- **Инфра-константы** (имена сервисов, домены, traefik-лейблы, zero-downtime-политики) — шаблонизируются ansible.
+- **`${VAR}`-переменные** (`IMAGE_TAG`, `APP_ENV`, `APP_URL`, ...) — подставляются из shell при `docker stack deploy`.
+- **Секреты** (`app_key`, `db_password`, `redis_password`) — external Docker Swarm secrets с именами `<project>_<key>` (напр. `laravel_db_password`).
 
-Первый раз руками на сервере:
+**Создание секретов и `docker stack deploy` — зона CI самого проекта, не gitops.** CI берёт значения из GitHub secrets/variables, создаёт Swarm-секреты и раскатывает стек.
+
+**Первичный bootstrap** (руками на сервере, пока у проекта нет своего CI):
 ```bash
 cd /opt/stacks/laravel
-cp .env.example .env
-vi .env                                       # заполнить APP_KEY, DB_PASSWORD, REDIS_PASSWORD
+
+# 1. Swarm-секреты — один раз (CI делает то же из GitHub secrets).
+#    external: true в compose => без них docker stack deploy упадёт.
+printf '%s' "base64:$(openssl rand -base64 32)" | docker secret create laravel_app_key -
+printf '%s' "$(openssl rand -base64 32)"        | docker secret create laravel_db_password -
+printf '%s' "$(openssl rand -base64 32)"        | docker secret create laravel_redis_password -
+
+# 2. Runtime-переменные, которые compose подставляет через ${VAR}.
+#    IMAGE_TAG обязателен: пустой даст невалидный тег "...:" и деплой упадёт.
+export IMAGE_TAG=latest APP_NAME=Laravel
+export APP_ENV=staging APP_DEBUG=true APP_URL=https://laravel-staging.example.com LOG_LEVEL=debug
+
 docker login ghcr.io                          # если образ приватный
-set -a; . ./.env; set +a                      # экспортнуть vars для stack deploy
 docker stack deploy -c docker-compose.yml laravel
 ```
 
-Как сгенерировать значения:
-```bash
-echo "base64:$(openssl rand -base64 32)"      # APP_KEY
-openssl rand -base64 32                       # DB_PASSWORD / REDIS_PASSWORD
-```
-
-Последующие деплои — CI самого проекта (собрать образ → запушить → `docker service update --image ... laravel_app`).
+**Последующие деплои** — CI проекта: собирает образ, пушит, экспортирует env из GitHub variables и выполняет `docker stack deploy` (секреты уже созданы).
 
 **Backup-контракт**: имя стека должно совпадать с `project_name` из `stacks/<project>/vars.yml`, а в compose обязательно присутствует сервис `db`. Иначе backup-скрипт не найдёт контейнер для `pg_dump`.
 
@@ -48,7 +54,7 @@ inventories/
   staging/                 # staging-сервер
 
 roles/
-  common/                  # SSH, firewall, fail2ban, deploy user
+  common/                  # SSH, firewall, fail2ban, deploy + admin users
   docker/                  # Docker CE + Swarm init + сеть traefik-ingress
   traefik/                 # Reverse proxy, Let's Encrypt
   monitoring/              # Uptime Kuma + Beszel hub (только staging)
@@ -61,7 +67,6 @@ stacks/
     vars.yml               # Настройки: домен, БД, расписание бэкапов
     templates/
       docker-compose.yml.j2
-      .env.example.j2
 
 playbooks/
   provision.yml            # Полная настройка сервера с нуля
@@ -117,17 +122,17 @@ make provision ENV=staging INITIAL_USER=ubuntu INITIAL_PORT=2200
 
 Что произойдёт:
 1. Ansible подключается как `root` (или указанный пользователь) на порт 22 (или указанный)
-2. Создаёт пользователя `deploy`, прописывает публичный SSH-ключ
+2. Создаёт пользователя `deploy` (CI) + именные админ-аккаунты из `admin_users` (см. «Доступ к серверам»), прописывает SSH-ключи
 3. Настраивает SSH (нестандартный порт из `SSH_PORT`, отключает root login и пароли)
 4. Ставит Docker, инициализирует Swarm, создаёт сеть `traefik-ingress`
 5. Разворачивает Traefik, мониторинг
 6. Кладёт host-level AWS-креденшелы (чтобы restore-db работал без стеков)
 
-Проектные стеки `make provision` **не запускает** — для этого отдельная команда `make deploy-stacks`, которая раскладывает compose/env-шаблоны в `/opt/stacks/<project>/`. Первый запуск стека — ручной (см. выше "Flow первого деплоя проекта").
+Проектные стеки `make provision` **не запускает** — для этого отдельная команда `make deploy-stacks`, которая раскладывает compose в `/opt/stacks/<project>/`. Первый запуск стека — руками или из CI проекта.
 
 ### 5. Повторные запуски
 
-После первого provision SSH-порт меняется на 2222 и root закрывается. Для повторных запусков нужно указать пользователя `deploy` и новый порт. Это уже настроено в `inventories/*/hosts.yml` через переменные `DEPLOY_USER` и `SSH_PORT` из `.env`.
+После первого provision SSH-порт меняется и root закрывается. Это уже настроено в `inventories/*/hosts.yml` через переменные `DEPLOY_USER` и `SSH_PORT` из `.env`.
 
 ```bash
 # Обновить конфигурацию сервера
@@ -140,6 +145,32 @@ make deploy-stacks ENV=production PROJECT=laravel
 make deploy-infra ENV=staging
 ```
 
+## Доступ к серверам
+
+Два типа аккаунтов, разделённых по назначению:
+
+| Аккаунт | Для кого | Ключи | Права |
+|---|---|---|---|
+| `deploy` | CI/автоматизация (ansible, деплой-пайплайны) | только `DEPLOY_SSH_PUBLIC_KEY` (приватный — в GitHub secrets) | sudo NOPASSWD, docker |
+| `ops` (и др. из `admin_users`) | живые операторы — ручные правки, дебаг | их личные ключи (`ADMIN_SSH_PUBLIC_KEY`) | sudo NOPASSWD, docker |
+
+Зачем разделять: **изоляция blast radius ключей** (CI-ключ живёт в GitHub — широкая поверхность; личный ключ — на ноутбуке; утёк один — отзываешь его, не трогая другой) и **аудит** (в `auth.log`/`sudo` видно, кто это был — человек или CI).
+
+> Членство в группе `docker` = фактически root на хосте (можно смонтировать host FS через контейнер). Поэтому разделение здесь про аудит и изоляцию ключей, **а не про урезание прав** — операторам docker всё равно нужен для дебага.
+
+Все аккаунты — **только по ключу** (`PasswordAuthentication no`, root-логин запрещён, нестандартный SSH-порт, ufw, fail2ban). Имя аккаунта на безопасность не влияет — перебор паролей невозможен.
+
+Настройка операторов — список `admin_users` в `inventories/*/group_vars/all.yml`
+(`deploy` не получает человеческих ключей — только `DEPLOY_SSH_PUBLIC_KEY` — и остаётся CI-only):
+```yaml
+admin_users:
+  - name: ops
+    ssh_keys:
+      - "{{ lookup('env', 'ADMIN_SSH_PUBLIC_KEY') }}"
+      # - "ssh-ed25519 AAAA... second-admin@laptop"   # можно несколько ключей/юзеров
+```
+По умолчанию `admin_users: []` — тогда создаётся только `deploy` (обратная совместимость).
+
 ## Бэкапы
 
 ### Автоматические (production)
@@ -151,11 +182,11 @@ backup_retention_days: 30
 ```
 
 Бэкап включает:
-- PostgreSQL dump (`pg_dump` → gzip)
+- PostgreSQL dump (`pg_dump -Fc --no-owner`)
 - Laravel storage (tar.gz)
 - Метаданные (JSON)
 
-Хранение: локально `/opt/backups/<project>/` + S3.
+Хранение: локально `/opt/backups/<project>/` + S3. Последний успешный бэкап доступен через симлинк `latest` (локально) и фиксированный префикс `latest/` (S3).
 
 ### Pre-deploy (вызывается из CI проекта)
 
@@ -175,7 +206,7 @@ make backup ENV=production PROJECT=laravel
 make restore-db ENV=staging PROJECT=laravel
 ```
 
-Скачивает последний бэкап из S3, останавливает приложение, восстанавливает БД, запускает миграции.
+Скачивает последний бэкап из S3 (`latest/db.dump`), останавливает приложение, восстанавливает БД, запускает миграции.
 
 ## GitHub Actions
 
@@ -204,12 +235,11 @@ make restore-db ENV=staging PROJECT=laravel
 - `TRAEFIK_DASHBOARD_PASSWORD` — пароль Traefik dashboard (plain, роль хеширует сама)
 
 **Variables** (в каждом environment):
-- `BASE_DOMAIN` — базовый домен (например `nighthtr.ru`)
+- `BASE_DOMAIN` — базовый домен (например `example.com`)
 - `DEPLOY_USER` — `deploy`
-- `SSH_PORT` — `2222`
+- `SSH_PORT` — порт SSH
 - `ACME_EMAIL` — email для Let's Encrypt
 - `S3_BUCKET`, `S3_ENDPOINT` — настройки S3
-- `CLOUDFLARE_ZONE_ID` — ID зоны
 - `TRAEFIK_DASHBOARD_USER` — `admin`
 
 ## Домены
@@ -219,17 +249,15 @@ make restore-db ENV=staging PROJECT=laravel
 Указать `BASE_DOMAIN` в `.env` — все домены построятся автоматически:
 
 ```env
-BASE_DOMAIN=nighthtr.ru
+BASE_DOMAIN=example.com
 ```
 
 | Сервис | Production | Staging |
 |---|---|---|
-| Laravel | `laravel.nighthtr.ru` | `staging.laravel.nighthtr.ru` |
-| Traefik dashboard | `traefik.nighthtr.ru` | `staging.traefik.nighthtr.ru` |
-| Uptime Kuma | — | `uptime.nighthtr.ru` |
-| Beszel | — | `beszel.nighthtr.ru` |
-
-Паттерн: `<сервис>.<BASE_DOMAIN>`, staging добавляет префикс `staging.`.
+| Laravel | `laravel.example.com` | `laravel-staging.example.com` |
+| Traefik dashboard | `traefik.example.com` | `traefik-staging.example.com` |
+| Uptime Kuma | — | `uptime.example.com` |
+| Beszel | — | `beszel.example.com` |
 
 ### Вариант 2: кастомные домены
 
@@ -241,13 +269,6 @@ BASE_DOMAIN=nighthtr.ru
 | Домен мониторинга | `roles/monitoring/defaults/main.yml` → `monitoring_domain_uptime` / `monitoring_domain_beszel` |
 | Домен Traefik dashboard | Автоматически из шаблона, но можно переопределить в `inventories/*/group_vars/all.yml` |
 
-Пример кастомных доменов в `stacks/laravel/vars.yml`:
-```yaml
-domains:
-  production: "myapp.com"
-  staging: "staging.myapp.com"
-```
-
 ### DNS (Cloudflare)
 
 `make update-dns` автоматически собирает все домены из конфигов проектов, Traefik и мониторинга и создаёт/обновляет A-записи в Cloudflare. Ничего вручную прописывать не надо.
@@ -255,19 +276,37 @@ domains:
 Если нужны дополнительные записи — `dns_records_extra` в `inventories/*/group_vars/all.yml`:
 ```yaml
 dns_records_extra:
-  - name: "custom.nighthtr.ru"
+  - name: "custom.example.com"
     type: A
     content: "{{ ansible_host }}"
     proxied: true
 ```
 
-## Docker-образ Laravel
+## Docker-образ проекта
 
-Образ читает секреты из env-переменных (`APP_KEY`, `DB_PASSWORD`, `REDIS_PASSWORD`), которые compose подтягивает через `env_file: .env` + variable substitution. Никакого кастомного entrypoint под Docker Swarm secrets не нужно — достаточно стандартной Laravel-конвенции.
+Конфигурация передаётся двумя путями:
+- **Переменные окружения** (`APP_ENV`, `APP_URL`, `LOG_LEVEL`, ...) — через `environment:` в compose, значения `${VAR}` подставляются из shell при `docker stack deploy`. CI экспортирует их из GitHub variables.
+- **Секреты** (`app_key`, `db_password`, `redis_password`) — Docker Swarm secrets, монтируются в `/run/secrets/` внутри контейнера. CI создаёт их из GitHub secrets при первом деплое. Postgres читает `POSTGRES_PASSWORD_FILE` нативно. Laravel-образ должен иметь entrypoint, читающий файлы из `/run/secrets/`.
+
+Шаблон стека несёт только **инфра-константы**. Всё app-специфичное (`MAIL_*`, сторонние API-ключи и пр.) и любые секреты задаёт **CI проекта** — их намеренно нет в `x-app-env` шаблона.
 
 ## Zero-downtime деплой
 
-Docker Swarm обеспечивает zero-downtime через `update_config.order: start-first` — новый контейнер поднимается до остановки старого. Настроено в stack-файле для app, worker и scheduler.
+Rolling update в Docker Swarm работает только если совпадает несколько условий — часть на стороне инфры, часть на стороне самого приложения.
+
+**На стороне инфры (настроено в этом репо):**
+- `providers.swarm.refreshSeconds: 1` в Traefik — при дефолтном `15s` Traefik узнаёт о новой реплике с задержкой, и на каждой раскатке получается ~6 секунд 503.
+- `update_config.order: start-first` на `app` и `worker` — новый контейнер поднимается до остановки старого.
+- `update_config.order: stop-first` на `scheduler` — наоборот, чтобы на раскатке не было двух одновременно работающих циклов `schedule:work` и задачи не запустились дважды.
+- Traefik healthcheck в labels (`/up`, `interval=1s`) — трафик не уходит в реплику, которая ещё не готова принимать запросы.
+- Retry middleware (`attempts=4`, `initialInterval=50ms`) — если запрос попал в реплику, которую Swarm прямо сейчас останавливает, Traefik прозрачно повторяет его на живой.
+- `MAINTENANCE_DRIVER=cache` + `MAINTENANCE_STORE=redis` — флаг режима обслуживания лежит в Redis. При дефолтном file-драйвере новая реплика после `stack deploy` поднималась бы без этого флага и пускала пользователей в приложение, пока идут миграции.
+- `worker` и `scheduler` — `restart_policy.condition: any`. `queue:work --max-time` и `schedule:work` штатно завершаются с кодом 0; при `on-failure` Swarm не стал бы их перезапускать и сервис деградировал бы в «однократный».
+
+**На стороне приложения (должно быть в образе Laravel):**
+- Роут `/up` без auth/CSRF/session/обращений в БД — Traefik дёргает его раз в секунду.
+- Entrypoint в образе читает `/run/secrets/*` и экспортирует как переменные окружения (Laravel работает только с `env()`, файлы секретов он сам не читает).
+- Deploy-скрипт проекта на время миграций включает режим обслуживания (`artisan down` → `docker stack deploy` → ждём готовности реплик → миграции → `artisan up`).
 
 ## Disaster Recovery
 
@@ -281,6 +320,6 @@ Docker Swarm обеспечивает zero-downtime через `update_config.or
 
 ## Добавление нового проекта
 
-1. Создать `stacks/<project>/vars.yml` и `stacks/<project>/templates/`
+1. Создать `stacks/<project>/vars.yml` и `stacks/<project>/templates/docker-compose.yml.j2`
 2. Добавить проект в `active_projects` в `inventories/*/group_vars/all.yml`
 3. `make deploy-stacks ENV=staging PROJECT=<project>`

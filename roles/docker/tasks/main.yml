@@ -40,6 +40,18 @@
     groups: docker
     append: true
 
+# Human operators need docker access for debugging (logs, ps, exec). Matches the
+# admin_users created in the common role; skip entries with no usable key.
+- name: Add admin users to docker group
+  ansible.builtin.user:
+    name: "{{ item.name }}"
+    groups: docker
+    append: true
+  loop: "{{ admin_users | default([]) }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: item.ssh_keys | select | list | length > 0
+
 - name: Initialize Docker Swarm
   community.docker.docker_swarm:
     state: present

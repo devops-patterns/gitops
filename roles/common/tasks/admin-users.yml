@@ -1,0 +1,44 @@
+---
+# Human operator accounts, kept separate from the CI `deploy` user (see
+# roles/common/defaults/main.yml). Driven by the `admin_users` list; default empty
+# means nothing here runs and behaviour matches the deploy-only setup.
+#
+# Only users with at least one non-empty key are created — an entry whose key comes
+# from an unset env var (e.g. ADMIN_SSH_PUBLIC_KEY) is skipped rather than creating
+# a login nobody can reach. docker-group membership is granted in the docker role.
+
+- name: Create admin user
+  ansible.builtin.user:
+    name: "{{ item.name }}"
+    shell: /bin/bash
+    groups: sudo
+    append: true
+    create_home: true
+    # "*" (not "!") keeps the account open for key-based login while disabling
+    # password auth — same rationale as the deploy user.
+    password: "*"
+  loop: "{{ admin_users }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: item.ssh_keys | select | list | length > 0
+
+- name: Set authorized keys for admin users
+  ansible.posix.authorized_key:
+    user: "{{ item.0.name }}"
+    key: "{{ item.1 }}"
+    state: present
+  loop: "{{ admin_users | subelements('ssh_keys') }}"
+  loop_control:
+    label: "{{ item.0.name }}"
+  when: item.1 | length > 0
+
+- name: Allow admin users to sudo without password
+  ansible.builtin.copy:
+    content: "{{ item.name }} ALL=(ALL) NOPASSWD:ALL\n"
+    dest: "/etc/sudoers.d/{{ item.name }}"
+    mode: "0440"
+    validate: "visudo -cf %s"
+  loop: "{{ admin_users }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: item.ssh_keys | select | list | length > 0

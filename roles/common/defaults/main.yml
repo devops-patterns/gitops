@@ -1,8 +1,17 @@
 ---
 # Deploy user (deploy_user itself is in inventory group_vars — used by multiple roles)
+# This is the CI/automation account: its key is DEPLOY_SSH_PUBLIC_KEY (the private
+# half lives in GitHub secrets). Keep it CI-only — give humans their own accounts
+# via admin_users below.
 deploy_user_shell: /bin/bash
 deploy_user_ssh_key: "{{ lookup('env', 'DEPLOY_SSH_PUBLIC_KEY') }}"
-admin_ssh_keys: []
+
+# Human operator accounts, created separately from the CI deploy user so CI-key and
+# personal-key blast radius are isolated and auth/sudo logs show who did what.
+# Each entry: {name: <login>, ssh_keys: [<pubkey>, ...]}. Users land in sudo + docker
+# (docker membership == effective root — needed for debugging; the split is about
+# key isolation and audit, not privilege reduction). Default empty = nobody extra.
+admin_users: []
 
 # Timezone
 timezone: UTC
