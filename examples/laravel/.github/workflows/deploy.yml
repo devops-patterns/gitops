@@ -1,0 +1,74 @@
+# ПРИМЕР CI проекта — НЕ рабочий workflow. Лежит в examples/, GitHub его не
+# подхватит. Скопируй в .github/workflows/ СВОЕГО проекта и допили под себя.
+#
+# Показывает главное: .env — единственный источник конфига, а db/redis-секреты
+# ВЫВОДЯТСЯ из него, поэтому пароль в приложении и в контейнере не разъедутся.
+#
+# Нужные GitHub secrets/vars окружения:
+#   secrets.DOTENV                 — весь .env одной строкой
+#   secrets.DEPLOY_SSH_PRIVATE_KEY — ключ deploy-юзера
+#   secrets.PROD_HOST              — хост сервера
+#   vars.APP_DOMAIN                — совпадает с domains[env] в gitops
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # ... сборка и push образа в ghcr.io с тегом ${{ github.sha }} ...
+
+      - name: Setup SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
+
+      - name: Ship secrets and deploy
+        env:
+          HOST: ${{ secrets.PROD_HOST }}
+          DOTENV: ${{ secrets.DOTENV }}
+          IMAGE_TAG: ${{ github.sha }}
+          APP_DOMAIN: ${{ vars.APP_DOMAIN }}
+        run: |
+          ENV_VERSION=$(git rev-parse --short HEAD)
+
+          # Пароли БД/redis выводим ИЗ .env — единый источник, дрейф невозможен.
+          DB_PASSWORD=$(printf '%s' "$DOTENV" | grep '^DB_PASSWORD='    | cut -d= -f2-)
+          REDIS_PASSWORD=$(printf '%s' "$DOTENV" | grep '^REDIS_PASSWORD=' | cut -d= -f2-)
+          DB_DATABASE=$(printf '%s' "$DOTENV" | grep '^DB_DATABASE='    | cut -d= -f2-)
+          DB_USERNAME=$(printf '%s' "$DOTENV" | grep '^DB_USERNAME='    | cut -d= -f2-)
+
+          ssh -o StrictHostKeyChecking=accept-new "deploy@$HOST" \
+            IMAGE_TAG="$IMAGE_TAG" ENV_VERSION="$ENV_VERSION" APP_DOMAIN="$APP_DOMAIN" \
+            DB_DATABASE="$DB_DATABASE" DB_USERNAME="$DB_USERNAME" \
+            DB_PASSWORD="$DB_PASSWORD" REDIS_PASSWORD="$REDIS_PASSWORD" \
+            DOTENV="$DOTENV" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          cd /opt/stacks/laravel   # положи docker-compose.yml сюда заранее
+
+          # .env-секрет: имя версионировано → новый sha катит новый конфиг.
+          if ! docker secret inspect "laravel_env_${ENV_VERSION}" >/dev/null 2>&1; then
+            printf '%s' "$DOTENV" | docker secret create "laravel_env_${ENV_VERSION}" -
+          fi
+          # db/redis-пароли — один раз (иммутабельны). Смена пароля БД — ALTER USER,
+          # см. README.
+          docker secret inspect laravel_db_password    >/dev/null 2>&1 || \
+            printf '%s' "$DB_PASSWORD"    | docker secret create laravel_db_password -
+          docker secret inspect laravel_redis_password >/dev/null 2>&1 || \
+            printf '%s' "$REDIS_PASSWORD" | docker secret create laravel_redis_password -
+
+          # (опционально) pre-deploy бэкап + artisan down вокруг миграций.
+          export IMAGE_TAG ENV_VERSION APP_DOMAIN DB_DATABASE DB_USERNAME
+          docker stack deploy -c docker-compose.yml --with-registry-auth laravel
+
+          # Уборка старых env-секретов: rm падает, пока секрет используется → || true.
+          docker secret ls -q --filter name=laravel_env_ | while read -r s; do
+            docker secret rm "$s" 2>/dev/null || true
+          done
+          REMOTE

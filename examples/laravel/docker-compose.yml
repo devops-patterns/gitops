@@ -1,0 +1,199 @@
+# Эталонный compose проектного стека. Копируется В РЕПОЗИТОРИЙ ПРОЕКТА и живёт
+# там — gitops им НЕ управляет. Контракт с gitops — в README.md рядом.
+#
+# Все ${VAR} подставляются при `docker stack deploy` из окружения CI.
+# Обязательные: IMAGE_TAG, ENV_VERSION, APP_DOMAIN, DB_DATABASE, DB_USERNAME.
+#
+# Конфиг приложения приходит ОДНИМ Docker-секретом — целым .env, смонтированным
+# в /var/www/html/.env. Не добавляй сюда `environment:` для Laravel-переменных:
+# phpdotenv (Dotenv::createImmutable) НЕ перетирает существующие OS env, поэтому
+# строка в `environment:` молча победит .env. Один источник — .env. Единственное
+# исключение — CADDY_GLOBAL_OPTIONS: его читает Caddy из OS env, .env он не видит.
+
+x-app-image: &app-image ghcr.io/devops-patterns/laravel:${IMAGE_TAG:?IMAGE_TAG is required}
+
+x-app-secrets: &app-secrets
+  - source: app_env
+    target: /var/www/html/.env
+    # uid/gid PHP-процесса в образе (www-data = 33 на Debian-based).
+    # Не совпадёт — Laravel не прочитает .env и упадёт на старте.
+    uid: "33"
+    gid: "33"
+    mode: 0400
+
+services:
+  app:
+    image: *app-image
+    environment:
+      # TLS терминируется на Traefik; не даём FrankenPHP лезть за своим HTTPS.
+      CADDY_GLOBAL_OPTIONS: "auto_https off"
+    secrets: *app-secrets
+    volumes:
+      - storage:/var/www/html/storage/app/public
+    networks:
+      - traefik-ingress
+      - internal
+    # Поднять до 30–60s, если долгие запросы режутся на деплое.
+    stop_grace_period: 5s
+    # Docker healthcheck в образе намеренно NONE: источник истины о здоровье —
+    # Traefik (лейблы ниже).
+    deploy:
+      replicas: 1
+      update_config:
+        parallelism: 1
+        delay: 3s
+        order: start-first      # новый контейнер поднимается до остановки старого
+        failure_action: rollback
+        monitor: 10s
+      rollback_config:
+        parallelism: 1
+        delay: 3s
+        order: start-first
+        monitor: 10s
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 3
+      labels:
+        - "traefik.enable=true"
+        - "traefik.swarm.network=traefik-ingress"
+        # APP_DOMAIN обязан совпадать с domains[env] в gitops
+        # (stacks/laravel/vars.yml) — иначе A-запись есть, а роутера нет.
+        - "traefik.http.routers.laravel.rule=Host(`${APP_DOMAIN:?APP_DOMAIN is required}`)"
+        - "traefik.http.routers.laravel.entrypoints=websecure"
+        - "traefik.http.routers.laravel.tls=true"
+        - "traefik.http.routers.laravel.tls.certresolver=letsencrypt"
+        - "traefik.http.routers.laravel.middlewares=laravel-retry"
+        # Запрос, попавший в реплику, которую Swarm сейчас гасит, прозрачно
+        # повторяется на живой.
+        - "traefik.http.middlewares.laravel-retry.retry.attempts=4"
+        - "traefik.http.middlewares.laravel-retry.retry.initialInterval=50ms"
+        - "traefik.http.services.laravel.loadbalancer.server.port=80"
+        # /up должен быть без auth/CSRF/session/БД — Traefik дёргает раз в секунду.
+        - "traefik.http.services.laravel.loadbalancer.healthcheck.path=/up"
+        - "traefik.http.services.laravel.loadbalancer.healthcheck.interval=1s"
+        - "traefik.http.services.laravel.loadbalancer.healthcheck.timeout=500ms"
+
+  worker:
+    image: *app-image
+    command: php artisan queue:work --sleep=3 --tries=3 --max-time=3600
+    secrets: *app-secrets
+    volumes:
+      - storage:/var/www/html/storage/app/public
+    networks:
+      - internal
+    # Должен покрывать самый долгий job: queue:work по SIGTERM дорабатывает
+    # текущий job, потом Swarm эскалирует до SIGKILL. Поднимай выше самого
+    # большого $timeout среди job-классов.
+    stop_grace_period: 120s
+    deploy:
+      replicas: 1
+      update_config:
+        parallelism: 1
+        order: start-first
+        failure_action: rollback
+        monitor: 10s
+      # queue:work штатно выходит с кодом 0 по --max-time. При on-failure Swarm
+      # не перезапустил бы его и сервис остался бы мёртвым.
+      restart_policy:
+        condition: any
+        delay: 5s
+
+  scheduler:
+    image: *app-image
+    command: php artisan schedule:work
+    secrets: *app-secrets
+    networks:
+      - internal
+    deploy:
+      replicas: 1
+      update_config:
+        parallelism: 1
+        # stop-first: 1–2s простоя безвредны, зато нет двух параллельных циклов
+        # schedule:work на раскатке (иначе задачи запустятся дважды).
+        order: stop-first
+        failure_action: rollback
+        monitor: 10s
+      # schedule:work тоже завершается с кодом 0 — см. worker.
+      restart_policy:
+        condition: any
+        delay: 5s
+
+  # Имя сервиса ОБЯЗАНО быть `db`: бэкап в gitops ищет контейнер по
+  # `<stack>_db` (roles/backup/templates/backup-script.sh.j2).
+  db:
+    image: postgres:18-alpine
+    environment:
+      # Те же значения, что DB_DATABASE/DB_USERNAME в .env — CI экспортирует их
+      # из одного источника (см. .github/workflows/deploy.yml).
+      POSTGRES_DB: ${DB_DATABASE:?DB_DATABASE is required}
+      POSTGRES_USER: ${DB_USERNAME:?DB_USERNAME is required}
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets:
+      - source: db_password
+        target: db_password
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+    networks:
+      - internal
+    deploy:
+      placement:
+        constraints:
+          - node.role == manager
+      restart_policy:
+        condition: on-failure
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME} -d ${DB_DATABASE}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:8-alpine
+    # $$ экранирует интерполяцию compose: подстановка должна произойти в shell
+    # контейнера, а не при stack deploy.
+    command: sh -c "redis-server --requirepass $$(cat /run/secrets/redis_password)"
+    secrets:
+      - source: redis_password
+        target: redis_password
+    volumes:
+      - redis:/data
+    networks:
+      - internal
+    deploy:
+      restart_policy:
+        condition: on-failure
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a $$(cat /run/secrets/redis_password) ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+networks:
+  # Создаётся gitops (roles/docker). Стек обязан в неё входить, иначе Traefik
+  # его не увидит.
+  traefik-ingress:
+    external: true
+  internal:
+    driver: overlay
+
+secrets:
+  # Весь .env одним секретом. Swarm-секреты иммутабельны, поэтому имя
+  # версионируется по git-sha: новый sha → новое имя → Swarm катит таски с
+  # новым конфигом.
+  app_env:
+    external: true
+    name: laravel_env_${ENV_VERSION:?ENV_VERSION is required}
+  # Не версионируются: postgres читает POSTGRES_PASSWORD только при initdb,
+  # смена пароля — это ALTER USER, а не пересоздание секрета. См. README.
+  db_password:
+    external: true
+    name: laravel_db_password
+  redis_password:
+    external: true
+    name: laravel_redis_password
+
+volumes:
+  dbdata:
+  redis:
+  storage:
