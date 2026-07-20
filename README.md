@@ -5,46 +5,30 @@
 ## Что делает
 
 - **Провизионинг серверов с нуля** — deploy-юзер (CI) + именные админ-аккаунты, SSH hardening, firewall, fail2ban, Docker Swarm, Traefik + TLS, мониторинг
-- **Шаблоны проектных стеков** — раскладывает `docker-compose.yml` в `/opt/stacks/<project>/`
-- **Бэкапы** — cron-джобы по расписанию из `stacks/<project>/vars.yml`, архивы в S3/R2
-- **Восстановление** — restore БД из S3-бэкапа на staging (`make restore-db`)
+- **Бэкапы** — cron-джобы по расписанию из `stacks/<project>/vars.yml` (переезжают на borgmatic, см. «Бэкапы»)
+- **Восстановление** — restore БД из бэкапа на staging (`make restore-db`)
 - **DNS** — обновление записей в Cloudflare через API
 
 **Границы ответственности:**
-- gitops знает про **инфру** (сервер, сеть, TLS, бэкапы) и **compose-шаблон** проектного стека.
-- Проект сам знает про **свои образы, реестр, секреты, переменные окружения, деплой-пайплайн**.
+- **gitops** = сервер, безопасность, сеть, Traefik + TLS, мониторинг, DNS, бэкапы.
+- **Проект** = свои образы, весь конфиг (env + секреты), свой `docker-compose.yml`, свой `docker stack deploy` через собственный CI.
+
+gitops не рендерит и не деплоит стеки проектов и не знает про их БД, redis и env. Из проекта ему нужны ровно три вещи (`stacks/<project>/vars.yml`): `project_name`, `domains`, `backup_schedule`. Эталон стека — [`examples/laravel/`](examples/laravel/): копируешь в репо проекта, дальше он твой.
 
 ## Flow деплоя проекта
 
-gitops кладёт в `/opt/stacks/laravel/docker-compose.yml` инфра-скелет стека:
-- **Инфра-константы** (имена сервисов, домены, traefik-лейблы, zero-downtime-политики) — шаблонизируются ansible.
-- **`${VAR}`-переменные** (`IMAGE_TAG`, `APP_ENV`, `APP_URL`, ...) — подставляются из shell при `docker stack deploy`.
-- **Секреты** (`app_key`, `db_password`, `redis_password`) — external Docker Swarm secrets с именами `<project>_<key>` (напр. `laravel_db_password`).
+Стек проекта живёт в репозитории проекта и катается его CI. gitops в этом не участвует.
 
-**Создание секретов и `docker stack deploy` — зона CI самого проекта, не gitops.** CI берёт значения из GitHub secrets/variables, создаёт Swarm-секреты и раскатывает стек.
+1. Скопировать [`examples/laravel/`](examples/laravel/) в репо проекта (compose + `.env.example` + пример CI).
+2. Завести `stacks/<project>/vars.yml` в gitops (`project_name`, `domains`, `backup_schedule`) и добавить проект в `active_projects` — это включит DNS и (Задача 2) бэкап.
+3. `make update-dns ENV=<env>` — A-запись в Cloudflare.
+4. CI проекта: собрать образ → создать/обновить swarm-секреты → `docker stack deploy`.
 
-**Первичный bootstrap** (руками на сервере, пока у проекта нет своего CI):
-```bash
-cd /opt/stacks/laravel
+**Конфиг приложения** — целиком один Docker-секрет: весь `.env`, смонтированный в `/var/www/html/.env`. Имя секрета версионируется по git-sha (`laravel_env_<sha>`), потому что swarm-секреты иммутабельны: новый sha → новое имя → rolling update с новым конфигом. `APP_KEY` внутри `.env`, отдельного секрета под него нет.
 
-# 1. Swarm-секреты — один раз (CI делает то же из GitHub secrets).
-#    external: true в compose => без них docker stack deploy упадёт.
-printf '%s' "base64:$(openssl rand -base64 32)" | docker secret create laravel_app_key -
-printf '%s' "$(openssl rand -base64 32)"        | docker secret create laravel_db_password -
-printf '%s' "$(openssl rand -base64 32)"        | docker secret create laravel_redis_password -
+**Отдельные секреты** — только `laravel_db_password` и `laravel_redis_password`: их читают сами postgres/redis, `.env` они не видят. CI выводит их значения из того же `.env`, поэтому разъехаться не могут.
 
-# 2. Runtime-переменные, которые compose подставляет через ${VAR}.
-#    IMAGE_TAG обязателен: пустой даст невалидный тег "...:" и деплой упадёт.
-export IMAGE_TAG=latest APP_NAME=Laravel
-export APP_ENV=staging APP_DEBUG=true APP_URL=https://laravel-staging.example.com LOG_LEVEL=debug
-
-docker login ghcr.io                          # если образ приватный
-docker stack deploy -c docker-compose.yml laravel
-```
-
-**Последующие деплои** — CI проекта: собирает образ, пушит, экспортирует env из GitHub variables и выполняет `docker stack deploy` (секреты уже созданы).
-
-**Backup-контракт**: имя стека должно совпадать с `project_name` из `stacks/<project>/vars.yml`, а в compose обязательно присутствует сервис `db`. Иначе backup-скрипт не найдёт контейнер для `pg_dump`.
+**Контракт**, который проект обязан соблюдать (подробно — [`examples/laravel/README.md`](examples/laravel/README.md)): имя стека == `project_name`; сервис БД называется `db` (иначе бэкап не найдёт `<project>_db`); volume статики называется `storage`; стек входит во внешнюю сеть `traefik-ingress`; на `app` висят traefik-лейблы с `Host()` == `domains[env]`.
 
 ## Структура
 
@@ -58,20 +42,22 @@ roles/
   docker/                  # Docker CE + Swarm init + сеть traefik-ingress
   traefik/                 # Reverse proxy, Let's Encrypt
   monitoring/              # Uptime Kuma + Beszel hub (только staging)
-  project/                 # Шаблонизация и деплой stack-файлов
   backup/                  # Cron-бэкапы, S3, restore
   cloudflare_dns/          # Обновление DNS через Cloudflare API
 
 stacks/
-  laravel/                 # Stack-файлы для Laravel-проекта
-    vars.yml               # Настройки: домен, БД, расписание бэкапов
-    templates/
-      docker-compose.yml.j2
+  laravel/                 # Контракт проекта для gitops (НЕ compose)
+    vars.yml               # project_name, домены, расписание бэкапов
+
+examples/
+  laravel/                 # Эталон стека — копируется в репо проекта
+    docker-compose.yml     # весь стек + zero-downtime-обвязка
+    .env.example           # единственный источник app-конфига
+    README.md              # контракт gitops ↔ проект
 
 playbooks/
   provision.yml            # Полная настройка сервера с нуля
   deploy-infra.yml         # Обновить Traefik, мониторинг
-  deploy-stacks.yml        # Обновить stack-файлы проектов
   backup.yml               # Ручной запуск бэкапа
   restore-db.yml           # Восстановить БД на staging из S3
   update-dns.yml           # Обновить DNS в Cloudflare
@@ -128,7 +114,7 @@ make provision ENV=staging INITIAL_USER=ubuntu INITIAL_PORT=2200
 5. Разворачивает Traefik, мониторинг
 6. Кладёт host-level AWS-креденшелы (чтобы restore-db работал без стеков)
 
-Проектные стеки `make provision` **не запускает** — для этого отдельная команда `make deploy-stacks`, которая раскладывает compose в `/opt/stacks/<project>/`. Первый запуск стека — руками или из CI проекта.
+Проектные стеки gitops не деплоит вообще — их раскатывает CI самого проекта (`docker stack deploy`). См. [`examples/laravel/`](examples/laravel/).
 
 ### 5. Повторные запуски
 
@@ -137,9 +123,6 @@ make provision ENV=staging INITIAL_USER=ubuntu INITIAL_PORT=2200
 ```bash
 # Обновить конфигурацию сервера
 make provision ENV=staging
-
-# Обновить только stack-файлы
-make deploy-stacks ENV=production PROJECT=laravel
 
 # Обновить Traefik и мониторинг
 make deploy-infra ENV=staging
@@ -173,16 +156,16 @@ admin_users:
 
 ## Бэкапы
 
-### Автоматические (production)
+> **Переезжают на borgmatic (Задача 2).** Автоматический cron сейчас **не настраивается**: роль `backup` вызывалась из удалённого `deploy-stacks.yml`, её вызов пока никуда не перенесён. Ручной запуск и restore ниже — рабочие; расписание в `vars.yml` вступит в силу после Задачи 2.
 
-Настраиваются через `stacks/<project>/vars.yml`:
+Расписание и хранение задаются через `stacks/<project>/vars.yml`:
 ```yaml
 backup_schedule: "0 2 * * *"  # ежедневно в 2:00
 backup_retention_days: 30
 ```
 
 Бэкап включает:
-- PostgreSQL dump (`pg_dump -Fc --no-owner`)
+- PostgreSQL dump (`pg_dump -Fc --no-owner`; креды читаются из контейнера `<project>_db`, gitops их не хранит)
 - Laravel storage (tar.gz)
 - Метаданные (JSON)
 
@@ -216,7 +199,6 @@ make restore-db ENV=staging PROJECT=laravel
 |---|---|
 | **Provision Server** | Полная настройка сервера (есть опции `initial_user`/`initial_port` для свежих серверов) |
 | **Deploy Infrastructure** | Обновить Traefik, мониторинг |
-| **Deploy Stacks** | Обновить stack-файлы проектов |
 | **Run Backup** | Запустить бэкап вручную |
 | **Restore Database** | Восстановить БД на staging |
 | **Update DNS** | Обновить записи в Cloudflare |
@@ -265,7 +247,7 @@ BASE_DOMAIN=example.com
 
 | Что менять | Файл |
 |---|---|
-| Домен проекта | `stacks/<project>/vars.yml` → `domains.production` / `domains.staging` |
+| Домен проекта | `stacks/<project>/vars.yml` → `domains.production` / `domains.staging` (должен совпадать с `APP_DOMAIN` в CI проекта) |
 | Домен мониторинга | `roles/monitoring/defaults/main.yml` → `monitoring_domain_uptime` / `monitoring_domain_beszel` |
 | Домен Traefik dashboard | Автоматически из шаблона, но можно переопределить в `inventories/*/group_vars/all.yml` |
 
@@ -284,42 +266,32 @@ dns_records_extra:
 
 ## Docker-образ проекта
 
-Конфигурация передаётся двумя путями:
-- **Переменные окружения** (`APP_ENV`, `APP_URL`, `LOG_LEVEL`, ...) — через `environment:` в compose, значения `${VAR}` подставляются из shell при `docker stack deploy`. CI экспортирует их из GitHub variables.
-- **Секреты** (`app_key`, `db_password`, `redis_password`) — Docker Swarm secrets, монтируются в `/run/secrets/` внутри контейнера. CI создаёт их из GitHub secrets при первом деплое. Postgres читает `POSTGRES_PASSWORD_FILE` нативно. Laravel-образ должен иметь entrypoint, читающий файлы из `/run/secrets/`.
-
-Шаблон стека несёт только **инфра-константы**. Всё app-специфичное (`MAIL_*`, сторонние API-ключи и пр.) и любые секреты задаёт **CI проекта** — их намеренно нет в `x-app-env` шаблона.
+Весь конфиг приложения приходит **одним Docker-секретом** — целым `.env`, смонтированным в `/var/www/html/.env`. Имя секрета версионируется по git-sha (`laravel_env_<sha>`); `APP_KEY` внутри. Образу **не нужен** entrypoint, читающий `/run/secrets/*`. Отдельные секреты `laravel_db_password`/`laravel_redis_password` читают только postgres/redis. Детали и ловушки — в [`examples/laravel/README.md`](examples/laravel/README.md).
 
 ## Zero-downtime деплой
 
 Rolling update в Docker Swarm работает только если совпадает несколько условий — часть на стороне инфры, часть на стороне самого приложения.
 
-**На стороне инфры (настроено в этом репо):**
-- `providers.swarm.refreshSeconds: 1` в Traefik — при дефолтном `15s` Traefik узнаёт о новой реплике с задержкой, и на каждой раскатке получается ~6 секунд 503.
-- `update_config.order: start-first` на `app` и `worker` — новый контейнер поднимается до остановки старого.
-- `update_config.order: stop-first` на `scheduler` — наоборот, чтобы на раскатке не было двух одновременно работающих циклов `schedule:work` и задачи не запустились дважды.
-- Traefik healthcheck в labels (`/up`, `interval=1s`) — трафик не уходит в реплику, которая ещё не готова принимать запросы.
-- Retry middleware (`attempts=4`, `initialInterval=50ms`) — если запрос попал в реплику, которую Swarm прямо сейчас останавливает, Traefik прозрачно повторяет его на живой.
-- `MAINTENANCE_DRIVER=cache` + `MAINTENANCE_STORE=redis` — флаг режима обслуживания лежит в Redis. При дефолтном file-драйвере новая реплика после `stack deploy` поднималась бы без этого флага и пускала пользователей в приложение, пока идут миграции.
-- `worker` и `scheduler` — `restart_policy.condition: any`. `queue:work --max-time` и `schedule:work` штатно завершаются с кодом 0; при `on-failure` Swarm не стал бы их перезапускать и сервис деградировал бы в «однократный».
+**На стороне инфры (в этом репо):**
+- `providers.swarm.refreshSeconds: 1` в Traefik (`roles/traefik`) — при дефолтном `15s` Traefik узнаёт о новой реплике с задержкой, и на каждой раскатке получается ~6 секунд 503.
 
-**На стороне приложения (должно быть в образе Laravel):**
-- Роут `/up` без auth/CSRF/session/обращений в БД — Traefik дёргает его раз в секунду.
-- Entrypoint в образе читает `/run/secrets/*` и экспортирует как переменные окружения (Laravel работает только с `env()`, файлы секретов он сам не читает).
-- Deploy-скрипт проекта на время миграций включает режим обслуживания (`artisan down` → `docker stack deploy` → ждём готовности реплик → миграции → `artisan up`).
+**На стороне стека проекта** ([`examples/laravel/`](examples/laravel/)): `order: start-first`/`stop-first`, Traefik healthcheck `/up`, retry-middleware, `restart_policy: any`, флаг обслуживания в Redis. Полный разбор с обоснованиями — в [`examples/laravel/README.md`](examples/laravel/README.md), раздел «Zero-downtime». gitops эти настройки не диктует — они едут вместе с эталоном.
 
 ## Disaster Recovery
 
 1. Создать новый VPS, указать SSH-ключ
 2. Обновить IP в `.env` / GitHub Secrets
 3. `make provision ENV=production INITIAL_USER=root`
-4. `make restore-db ENV=production PROJECT=laravel`
-5. `make update-dns ENV=production`
+4. CI проекта: `docker stack deploy` (поднять стек — шаг на стороне проекта)
+5. `make restore-db ENV=production PROJECT=laravel` (после Задачи 2 — рабочий restore)
+6. `make update-dns ENV=production`
 
 Время восстановления: ~15 минут.
 
 ## Добавление нового проекта
 
-1. Создать `stacks/<project>/vars.yml` и `stacks/<project>/templates/docker-compose.yml.j2`
-2. Добавить проект в `active_projects` в `inventories/*/group_vars/all.yml`
-3. `make deploy-stacks ENV=staging PROJECT=<project>`
+1. Скопировать [`examples/laravel/`](examples/laravel/) в репо проекта, поправить имена/домен/образ.
+2. Создать `stacks/<project>/vars.yml` (`project_name` + `domains` + `backup_schedule`).
+3. Добавить `<project>` в `active_projects` в `inventories/*/group_vars/all.yml`.
+4. `make update-dns ENV=<env>` — A-запись в Cloudflare.
+5. Дальше — CI проекта: `docker stack deploy`. (Автобэкапы — после Задачи 2.)

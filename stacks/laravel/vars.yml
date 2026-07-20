@@ -1,17 +1,23 @@
 ---
+# Контракт gitops ↔ проект. gitops НЕ управляет стеком проекта — он только
+# заводит DNS/TLS для его домена и (Задача 2: borgmatic) снимает бэкапы.
+# Всё, что нужно gitops:
+#
+#   project_name — совпадает с именем Swarm-стека, который проект раскатывает сам
+#                  (`docker stack deploy ... laravel`). Бэкап ищет контейнер по
+#                  `${project_name}_db`.
+#   domains      — для A-записи в Cloudflare (make update-dns). ДОЛЖНО совпадать
+#                  с APP_DOMAIN, который проект передаёт в traefik-лейбл Host().
+#
+# App-конфига здесь НЕТ: образ, БД, redis, env, секреты — зона проекта.
+# Эталон стека — examples/laravel/.
 project_name: laravel
-image_repo: ghcr.io/devops-patterns/laravel
 
 # Domains per environment (derived from base_domain, can be overridden)
 domains:
   production: "laravel.{{ base_domain }}"
   staging: "laravel-staging.{{ base_domain }}"
 
-# Database
-db_engine: pgsql
-db_name: laravel
-db_user: laravel
-
-# Backup (production only)
+# Backup (production only). Активируется в Задаче 2 (borgmatic).
 backup_schedule: "0 2 * * *"  # Daily at 2:00 AM
 backup_retention_days: 30

@@ -1,4 +1,9 @@
 ---
+# ВНИМАНИЕ: cron/S3-бэкапы переезжают на borgmatic в Задаче 2.
+# После удаления playbooks/deploy-stacks.yml эту роль СЕЙЧАС НИКТО не вызывает
+# для setup-cron — автоматические бэкапы временно не настраиваются. Ручной запуск
+# (playbooks/backup.yml, restore-db.yml) и host-level S3-креды (setup-aws через
+# provision.yml) работают.
 - name: Setup AWS credentials for S3
   ansible.builtin.include_tasks: setup-aws.yml
   when: backup_s3_access_key | default('') | length > 0

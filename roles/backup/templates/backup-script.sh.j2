@@ -2,8 +2,6 @@
 set -euo pipefail
 
 PROJECT="{{ project_name }}"
-DB_USER="{{ db_user }}"
-DB_NAME="{{ db_name }}"
 BACKUP_BASE="{{ backup_base_dir }}"
 RETENTION_DAYS="{{ backup_retention_days }}"
 S3_BUCKET="{{ backup_bucket }}"
@@ -24,9 +22,12 @@ if [ -z "$DB_CONTAINER" ]; then
     exit 1
 fi
 
-# Database backup (custom format, built-in compression, no ownership metadata)
+# Database backup (custom format, built-in compression, no ownership metadata).
+# Креды БД знает только контейнер — gitops их не хранит (app-конфиг ушёл в проект).
+# Это временная форма; Задача 2 (borgmatic) заменит её before_backup-хуком.
 echo "[$(date)] Backing up database..."
-docker exec "$DB_CONTAINER" pg_dump -U "$DB_USER" -Fc --no-owner "$DB_NAME" > "${BACKUP_DIR}/db.dump"
+docker exec "$DB_CONTAINER" sh -c \
+    'pg_dump -U "$POSTGRES_USER" -Fc --no-owner "$POSTGRES_DB"' > "${BACKUP_DIR}/db.dump"
 
 # Storage backup (Laravel storage/app/public)
 STORAGE_VOLUME="${PROJECT}_storage"

@@ -15,9 +15,6 @@ provision:
 deploy-infra:
 	$(RUN) ansible-playbook playbooks/deploy-infra.yml $(INV)
 
-deploy-stacks:
-	$(RUN) ansible-playbook playbooks/deploy-stacks.yml $(INV) -e project=$(PROJECT)
-
 backup:
 	$(RUN) ansible-playbook playbooks/backup.yml $(INV) -e project=$(PROJECT)
 
@@ -36,4 +33,4 @@ check:
 lint:
 	$(RUN) ansible-lint playbooks/
 
-.PHONY: install provision deploy-infra deploy-stacks backup restore-db update-dns upgrade check lint
+.PHONY: install provision deploy-infra backup restore-db update-dns upgrade check lint

@@ -25,6 +25,20 @@
   register: db_container
   changed_when: false
 
+# Креды БД знает только контейнер — gitops их не хранит (app-конфиг ушёл в проект).
+- name: Read DB credentials from container
+  ansible.builtin.command: >-
+    docker exec {{ db_container.stdout | trim }} printenv POSTGRES_USER POSTGRES_DB
+  register: db_creds
+  changed_when: false
+  when: db_container.stdout | length > 0
+
+- name: Set DB credential facts
+  ansible.builtin.set_fact:
+    db_user: "{{ db_creds.stdout_lines[0] }}"
+    db_name: "{{ db_creds.stdout_lines[1] }}"
+  when: db_container.stdout | length > 0
+
 - name: Scale down app services
   ansible.builtin.shell: |
     docker service scale {{ project_name }}_app=0 {{ project_name }}_worker=0 {{ project_name }}_scheduler=0

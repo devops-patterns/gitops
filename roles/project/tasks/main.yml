@@ -1,6 +1,0 @@
----
-- name: Deploy project stacks
-  ansible.builtin.include_tasks: deploy-stack.yml
-  loop: "{{ projects_to_deploy | default(active_projects) }}"
-  loop_control:
-    loop_var: current_project

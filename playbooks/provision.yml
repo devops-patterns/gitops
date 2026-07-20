@@ -74,7 +74,7 @@
 
   post_tasks:
     # Host-level AWS credentials so restore-db works before any stack exists.
-    # Project backup cron jobs are set up by `make deploy-stacks` instead.
+    # Project backup cron jobs move to borgmatic in Task 2; not set up here yet.
     - name: Setup AWS credentials for S3 (host-level)
       ansible.builtin.include_role:
         name: backup
