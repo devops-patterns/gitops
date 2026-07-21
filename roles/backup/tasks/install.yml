@@ -24,15 +24,20 @@
     state: directory
     mode: "0700"
 
-# Ключ одной строкой с \n (как DEPLOY_SSH_PRIVATE_KEY) — разворачиваем переносы.
-# Одинарные кавычки YAML: escape'ы не трогает YAML, их обрабатывает только Jinja
-# ("\\n" → литеральный \n из env, "\n" → реальный перевод строки). В CI (secrets
-# с настоящими переносами) replace просто ничего не находит — ключ не портится.
+# Ключ приходит одной строкой с литеральными \n (см. .env, формат как у
+# DEPLOY_SSH_PRIVATE_KEY) — разворачиваем их в реальные переводы строк. Надёжность
+# через YAML-кавычки, а НЕ через вложенный jinja-escape (тот в одинарном YAML-скаляре
+# молча не срабатывал): backup_nl_literal в одинарных кавычках — ровно два символа
+# "\n", backup_nl_real в двойных — настоящий перевод строки. В CI (secrets с
+# реальными переносами) литеральный \n не встречается → replace no-op, ключ не портится.
 - name: Install borg SSH private key for the backup server
   ansible.builtin.copy:
-    content: '{{ borg_ssh_private_key | replace("\\n", "\n") }}{{ "\n" }}'
+    content: "{{ borg_ssh_private_key | replace(backup_nl_literal, backup_nl_real) }}\n"
     dest: "{{ backup_borg_ssh_key_path }}"
     mode: "0600"
+  vars:
+    backup_nl_literal: '\n'
+    backup_nl_real: "\n"
   no_log: true
 
 - name: Pin backup server host key
