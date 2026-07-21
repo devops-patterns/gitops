@@ -1,0 +1,14 @@
+---
+# Настраивает удалённый borg-сервер на СУЩЕСТВУЮЩЕМ VPS аддитивно: ставит borg,
+# заводит юзера borg + его authorized_keys (append-only) + cron ретеншена.
+# Чужой sshd/ufw/пользователи НЕ трогаются.
+#
+#   make provision-backup-server
+#
+# Требует в .env: BACKUP_SERVER_HOST/SSH_USER/SSH_PORT и публичные ключи
+# BORG_APPEND_SSH_PUBLIC_KEY / BORG_RESTORE_SSH_PUBLIC_KEY.
+- name: Provision borg backup server
+  hosts: backup_servers
+  become: true
+  roles:
+    - borg_server

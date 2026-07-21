@@ -1,0 +1,68 @@
+---
+# Настраивает СУЩЕСТВУЮЩИЙ сервер под borg-хранилище аддитивно: ставит borg,
+# заводит своего юзера borg и его authorized_keys (append-only), кладёт cron
+# ретеншена. Чужой sshd/ufw/пользователи НЕ трогаются.
+
+- name: Install borgbackup
+  ansible.builtin.apt:
+    name: borgbackup
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Create borg user
+  ansible.builtin.user:
+    name: "{{ borg_user }}"
+    shell: /bin/bash
+    create_home: true
+    # "*" = вход по паролю невозможен, но аккаунт не заблокирован (ключевой вход ок).
+    password: "*"
+
+- name: Create repos directory
+  ansible.builtin.file:
+    path: "{{ borg_repos_dir }}"
+    state: directory
+    owner: "{{ borg_user }}"
+    group: "{{ borg_user }}"
+    mode: "0700"
+
+- name: Create borg log directory
+  ansible.builtin.file:
+    path: "/home/{{ borg_user }}/logs"
+    state: directory
+    owner: "{{ borg_user }}"
+    group: "{{ borg_user }}"
+    mode: "0755"
+
+# Каждый клиентский ключ запирается forced-command'ом на `borg serve --append-only`
+# с ограничением на каталог репозиториев: писать/читать можно, удалять — нельзя,
+# шелла/форвардинга нет (restrict).
+- name: Grant append-only access to client keys
+  ansible.posix.authorized_key:
+    user: "{{ borg_user }}"
+    key: "{{ item.key }}"
+    key_options: 'command="borg serve --append-only --restrict-to-path {{ borg_repos_dir }}",restrict'
+    state: present
+    exclusive: false
+  loop: "{{ borg_client_pubkeys }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: item.key | default('') | length > 0
+
+- name: Install prune+compact script
+  ansible.builtin.template:
+    src: borg-prune-all.sh.j2
+    dest: /usr/local/bin/borg-prune-all.sh
+    mode: "0755"
+
+# Ретеншен гоняет сам сервер локально (единственный с правом удаления).
+- name: Schedule daily prune + compact
+  ansible.builtin.cron:
+    name: borg-prune-all
+    user: "{{ borg_user }}"
+    job: "/usr/local/bin/borg-prune-all.sh >> /home/{{ borg_user }}/logs/prune.log 2>&1"
+    minute: "{{ borg_prune_schedule.split(' ')[0] }}"
+    hour: "{{ borg_prune_schedule.split(' ')[1] }}"
+    day: "{{ borg_prune_schedule.split(' ')[2] }}"
+    month: "{{ borg_prune_schedule.split(' ')[3] }}"
+    weekday: "{{ borg_prune_schedule.split(' ')[4] }}"

@@ -1,0 +1,16 @@
+---
+borg_user: borg
+borg_repos_dir: /home/borg/repos
+
+# Публичные ключи клиентов, которым разрешён append-only доступ к хранилищу
+# (писать/читать можно, удалять — нельзя). Приватные половины лежат на прод/стейдже.
+borg_client_pubkeys:
+  - name: prod-append
+    key: "{{ lookup('env', 'BORG_APPEND_SSH_PUBLIC_KEY') }}"
+  - name: staging-restore
+    key: "{{ lookup('env', 'BORG_RESTORE_SSH_PUBLIC_KEY') }}"
+
+# Ретеншен (этот сервер — единственная точка с правом удаления)
+borg_keep_daily: 7
+borg_keep_weekly: 4
+borg_keep_monthly: 6
