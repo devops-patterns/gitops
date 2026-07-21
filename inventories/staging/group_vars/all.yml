@@ -31,8 +31,13 @@ ufw_allowed_ports:
   - 80
   - 443
 
-# Backup
-backup_enabled: false  # No scheduled backups on staging
+# Backup: staging НЕ снимает бэкапы, только восстанавливает из remote borg-репо.
+backup_enabled: false
+backup_server_host: "{{ lookup('env', 'BACKUP_SERVER_HOST') }}"
+backup_server_ssh_user: borg
+backup_server_host_key: "{{ lookup('env', 'BACKUP_SERVER_SSH_HOSTKEY') }}"
+# Приватный ключ staging→backup (append-only: restore можно, удалять нельзя).
+borg_ssh_private_key: "{{ lookup('env', 'BORG_RESTORE_SSH_PRIVATE_KEY') }}"
 
 # Monitoring — Uptime Kuma + Beszel hub deployed on staging.
 # Agents (beszel) are installed on each host manually via get.beszel.dev —
@@ -54,9 +59,3 @@ traefik_acme_email: "{{ lookup('env', 'ACME_EMAIL') }}"
 traefik_dashboard_enabled: true
 traefik_dashboard_user: "{{ lookup('env', 'TRAEFIK_DASHBOARD_USER') }}"
 traefik_dashboard_password: "{{ lookup('env', 'TRAEFIK_DASHBOARD_PASSWORD') }}"
-
-# S3 credentials (for restore operations)
-backup_bucket: "{{ lookup('env', 'S3_BUCKET') }}"
-backup_s3_endpoint: "{{ lookup('env', 'S3_ENDPOINT') }}"
-backup_s3_access_key: "{{ lookup('env', 'S3_ACCESS_KEY') }}"
-backup_s3_secret_key: "{{ lookup('env', 'S3_SECRET_KEY') }}"

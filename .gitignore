@@ -3,6 +3,11 @@
 .vault-pass
 deploy_key
 deploy_key.pub
+borg_append_key
+borg_append_key.pub
+borg_restore_key
+borg_restore_key.pub
+dumps/
 *.pyc
 __pycache__/
 .molecule/

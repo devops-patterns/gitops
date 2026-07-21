@@ -1,7 +1,15 @@
 ---
+# Базовый каталог на хосте: borg-репо, spool под дампы, скрипты, plain-latest.
 backup_base_dir: /opt/backups
-backup_retention_days: 30
-backup_bucket: ""
-backup_s3_endpoint: ""
-backup_s3_access_key: ""
-backup_s3_secret_key: ""
+
+# Приватный SSH-ключ к backup-серверу (append на проде, restore на стейдже).
+borg_ssh_key_path: /root/.ssh/borg_ed25519
+
+# Юзер borg на backup-сервере (совпадает с roles/borg_server).
+backup_server_ssh_user: borg
+
+# Ретеншен локального репо на проде (remote чистит сам backup-сервер).
+# Переопределяется в inventories/*/group_vars.
+borg_keep_daily: 7
+borg_keep_weekly: 4
+borg_keep_monthly: 6

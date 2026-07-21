@@ -1,5 +1,10 @@
 ---
-- name: Restore database from S3 backup
+# Восстановление ПОСЛЕДНЕГО бэкапа. По умолчанию — один проект (project=<name>).
+# Для первичной раскатки: -e restore_all=true (цикл по active_projects).
+#
+#   make restore-db ENV=staging PROJECT=laravel
+#   make restore-all ENV=staging
+- name: Restore latest backup (single project, or all for bootstrap)
   hosts: webservers
   become: true
 
@@ -7,17 +12,16 @@
     - name: Validate parameters
       ansible.builtin.assert:
         that:
-          - project is defined
-          - project | length > 0
-        fail_msg: "Variable 'project' must be defined. Use -e 'project=laravel'"
+          - (project is defined and project | length > 0) or (restore_all | default(false) | bool)
+        fail_msg: "Use -e project=<name> (single) or -e restore_all=true (all projects)."
 
-    - name: Setup AWS credentials
-      ansible.builtin.include_role:
-        name: backup
-        tasks_from: setup-aws.yml
-      when: backup_s3_access_key | default('') | length > 0
+    - name: Restore each target project
+      ansible.builtin.command:
+        cmd: "/opt/backups/bin/restore-latest.sh {{ item }}"
+      loop: "{{ active_projects if (restore_all | default(false) | bool) else [project] }}"
+      register: restore_out
+      changed_when: true
 
-    - name: Restore database
-      ansible.builtin.include_role:
-        name: backup
-        tasks_from: restore-db.yml
+    - name: Show restore output
+      ansible.builtin.debug:
+        msg: "{{ restore_out.results | map(attribute='stdout_lines') | list }}"

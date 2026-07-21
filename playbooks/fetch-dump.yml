@@ -1,0 +1,34 @@
+---
+# Скачать plain-копию последнего бэкапа проекта (db.sql + storage.tar.gz) в
+# локальный ./dumps/<project>/ — без borg и пароля. Данные берутся с прода, где
+# after_backup-хук держит свежую распакованную копию.
+#
+#   make fetch-dump ENV=production PROJECT=laravel
+- name: Fetch plain latest dump for a project
+  hosts: webservers
+  become: true
+
+  tasks:
+    - name: Validate project parameter
+      ansible.builtin.assert:
+        that:
+          - project is defined
+          - project | length > 0
+        fail_msg: "Variable 'project' must be defined. Use -e 'project=laravel'"
+
+    - name: Load project vars
+      ansible.builtin.include_vars:
+        file: "{{ playbook_dir }}/../stacks/{{ project }}/vars.yml"
+
+    - name: Fetch db.sql
+      ansible.builtin.fetch:
+        src: "/opt/backups/latest/{{ project_name }}/db.sql"
+        dest: "dumps/{{ project_name }}/db.sql"
+        flat: true
+
+    - name: Fetch storage.tar.gz (if present)
+      ansible.builtin.fetch:
+        src: "/opt/backups/latest/{{ project_name }}/storage.tar.gz"
+        dest: "dumps/{{ project_name }}/storage.tar.gz"
+        flat: true
+      ignore_errors: true

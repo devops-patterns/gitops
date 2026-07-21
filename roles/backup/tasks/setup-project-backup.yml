@@ -3,27 +3,52 @@
   ansible.builtin.include_vars:
     file: "{{ playbook_dir }}/../stacks/{{ backup_project }}/vars.yml"
 
-- name: "{{ backup_project }} | Create backup directory"
+- name: "{{ backup_project }} | Create project dirs (spool, local repo parent, latest)"
   ansible.builtin.file:
-    path: "{{ backup_base_dir }}/{{ project_name }}"
+    path: "{{ item }}"
     state: directory
-    mode: "0755"
-    owner: "{{ deploy_user }}"
-    group: "{{ deploy_user }}"
+    mode: "0750"
+  loop:
+    - "{{ backup_base_dir }}/spool/{{ project_name }}"
+    - "{{ backup_base_dir }}/borg/{{ project_name }}"
+    - "{{ backup_base_dir }}/latest/{{ project_name }}"
 
-- name: "{{ backup_project }} | Template backup script"
+- name: "{{ backup_project }} | Template borgmatic config"
   ansible.builtin.template:
-    src: backup-script.sh.j2
-    dest: "{{ backup_base_dir }}/scripts/backup-{{ project_name }}.sh"
-    mode: "0755"
-    owner: "{{ deploy_user }}"
-    group: "{{ deploy_user }}"
+    src: borgmatic.yaml.j2
+    dest: "/etc/borgmatic.d/{{ project_name }}.yaml"
+    mode: "0640"
 
-- name: "{{ backup_project }} | Setup cron job"
+# Локальный репо: идемпотентно через creates (config появляется после init).
+- name: "{{ backup_project }} | Init local borg repo"
+  ansible.builtin.command:
+    cmd: "borg init --encryption=none {{ backup_base_dir }}/borg/{{ project_name }}"
+    creates: "{{ backup_base_dir }}/borg/{{ project_name }}/config"
+  environment:
+    BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK: "yes"
+
+# Remote репо: creates по локальному пути не сработает — ловим "already exists".
+- name: "{{ backup_project }} | Init remote borg repo (idempotent)"
+  ansible.builtin.command:
+    cmd: >-
+      borg init --encryption=none
+      ssh://{{ backup_server_ssh_user }}@{{ backup_server_host }}/./repos/{{ project_name }}
+  environment:
+    BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK: "yes"
+    BORG_RSH: "ssh -i {{ borg_ssh_key_path }} -o StrictHostKeyChecking=yes"
+  register: borg_remote_init
+  changed_when: borg_remote_init.rc == 0
+  failed_when:
+    - borg_remote_init.rc != 0
+    - "'already exists' not in (borg_remote_init.stderr | default(''))"
+
+# Одно cron-задание на проект, своя частота из backup_schedule (как в старом
+# setup-project-backup.yml). Крутится root: нужен docker + ключ в /root/.ssh.
+- name: "{{ backup_project }} | Schedule backup cron"
   ansible.builtin.cron:
     name: "backup-{{ project_name }}"
-    user: "{{ deploy_user }}"
-    job: "{{ backup_base_dir }}/scripts/backup-{{ project_name }}.sh scheduled >> /var/log/backup-{{ project_name }}.log 2>&1"
+    user: root
+    job: "{{ backup_base_dir }}/bin/run-backup.sh {{ project_name }} >> /var/log/backup-{{ project_name }}.log 2>&1"
     minute: "{{ backup_schedule.split(' ')[0] }}"
     hour: "{{ backup_schedule.split(' ')[1] }}"
     day: "{{ backup_schedule.split(' ')[2] }}"

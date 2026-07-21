@@ -1,5 +1,5 @@
 ---
-- name: Run backup for a project
+- name: Run backup for a single project (manual, production)
   hosts: webservers
   become: true
 
@@ -11,7 +11,16 @@
           - project | length > 0
         fail_msg: "Variable 'project' must be defined. Use -e 'project=laravel'"
 
-    - name: Run backup
-      ansible.builtin.include_role:
-        name: backup
-        tasks_from: run-backup.yml
+    - name: Load project vars
+      ansible.builtin.include_vars:
+        file: "{{ playbook_dir }}/../stacks/{{ project }}/vars.yml"
+
+    - name: Run borgmatic backup
+      ansible.builtin.command:
+        cmd: "/opt/backups/bin/run-backup.sh {{ project_name }}"
+      register: backup_out
+      changed_when: true
+
+    - name: Show backup output
+      ansible.builtin.debug:
+        var: backup_out.stdout_lines

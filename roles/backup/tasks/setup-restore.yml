@@ -1,0 +1,12 @@
+---
+# Staging: бэкапы НЕ снимает. Ставит только скрипт восстановления, который тянет
+# ПОСЛЕДНИЙ архив проекта из REMOTE репо (append-only ключ: читать/restore можно,
+# удалять нельзя). Пароля нет — репо без шифрования.
+- name: Install restore script (staging restores from remote repo)
+  ansible.builtin.template:
+    src: restore-latest.sh.j2
+    dest: "{{ backup_base_dir }}/bin/restore-latest.sh"
+    mode: "0750"
+  vars:
+    borg_restore_repo_base: "ssh://{{ backup_server_ssh_user }}@{{ backup_server_host }}/./repos"
+    borg_restore_rsh: "ssh -i {{ borg_ssh_key_path }} -o StrictHostKeyChecking=yes"

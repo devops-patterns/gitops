@@ -31,12 +31,17 @@ ufw_allowed_ports:
   - 80
   - 443
 
-# Backup
+# Backup (borgmatic → local + remote borg-репо, remote append-only, без шифрования)
 backup_enabled: true
-backup_bucket: "{{ lookup('env', 'S3_BUCKET') }}"
-backup_s3_endpoint: "{{ lookup('env', 'S3_ENDPOINT') }}"
-backup_s3_access_key: "{{ lookup('env', 'S3_ACCESS_KEY') }}"
-backup_s3_secret_key: "{{ lookup('env', 'S3_SECRET_KEY') }}"
+backup_server_host: "{{ lookup('env', 'BACKUP_SERVER_HOST') }}"
+backup_server_ssh_user: borg
+backup_server_host_key: "{{ lookup('env', 'BACKUP_SERVER_SSH_HOSTKEY') }}"
+# Приватный ключ прод→backup (append-only: писать можно, удалять нельзя).
+borg_ssh_private_key: "{{ lookup('env', 'BORG_APPEND_SSH_PRIVATE_KEY') }}"
+# Ретеншен локального репо (remote чистит сам backup-сервер).
+borg_keep_daily: 7
+borg_keep_weekly: 4
+borg_keep_monthly: 6
 
 # Monitoring — Uptime Kuma + Beszel hub only run on staging.
 # Beszel agents are installed per-host manually after hub is configured.

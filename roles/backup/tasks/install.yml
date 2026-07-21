@@ -1,0 +1,44 @@
+---
+- name: Install borgmatic (pulls borgbackup)
+  ansible.builtin.apt:
+    name: borgmatic
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Create backup directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0750"
+  loop:
+    - "{{ backup_base_dir }}"
+    - "{{ backup_base_dir }}/borg"
+    - "{{ backup_base_dir }}/spool"
+    - "{{ backup_base_dir }}/bin"
+    - "{{ backup_base_dir }}/latest"
+
+- name: Ensure /root/.ssh exists
+  ansible.builtin.file:
+    path: /root/.ssh
+    state: directory
+    mode: "0700"
+
+# Ключ одной строкой с \n (как DEPLOY_SSH_PRIVATE_KEY) — разворачиваем переносы.
+# Одинарные кавычки YAML: escape'ы не трогает YAML, их обрабатывает только Jinja
+# ("\\n" → литеральный \n из env, "\n" → реальный перевод строки). В CI (secrets
+# с настоящими переносами) replace просто ничего не находит — ключ не портится.
+- name: Install borg SSH private key for the backup server
+  ansible.builtin.copy:
+    content: '{{ borg_ssh_private_key | replace("\\n", "\n") }}{{ "\n" }}'
+    dest: "{{ borg_ssh_key_path }}"
+    mode: "0600"
+  no_log: true
+
+- name: Pin backup server host key
+  ansible.builtin.known_hosts:
+    name: "{{ backup_server_host }}"
+    key: "{{ backup_server_host }} {{ backup_server_host_key }}"
+    path: /root/.ssh/known_hosts
+    state: present
+  when: backup_server_host_key | default('') | length > 0

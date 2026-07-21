@@ -1,0 +1,16 @@
+#!/bin/bash
+# Дамп БД проекта в spool перед borg-бэкапом (borgmatic before_backup hook).
+# Креды знает только контейнер — gitops их не хранит. Plain SQL: лучше дедупится borg'ом.
+set -euo pipefail
+
+PROJECT="${1:?usage: dump-db.sh <project>}"
+SPOOL="{{ backup_base_dir }}/spool/${PROJECT}"
+mkdir -p "$SPOOL"
+
+CID="$(docker ps -q -f "name=${PROJECT}_db" | head -1)"
+if [ -z "$CID" ]; then
+    echo "ERROR: db container ${PROJECT}_db not found" >&2
+    exit 1
+fi
+
+docker exec "$CID" sh -c 'pg_dump -U "$POSTGRES_USER" --no-owner "$POSTGRES_DB"' > "${SPOOL}/db.sql"

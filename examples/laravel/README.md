@@ -29,7 +29,18 @@ gitops берёт на себя сервер, сеть, Traefik+TLS, DNS, бэк
 
 Что даёт gitops: сервер + Swarm, сеть `traefik-ingress`, Traefik + Let's Encrypt
 (`refreshSeconds: 1` настроен глобально в `roles/traefik` — **не в этом compose**),
-DNS через Cloudflare, мониторинг, бэкапы.
+DNS через Cloudflare, мониторинг, бэкапы (borgmatic → borg, append-only).
+
+**Восстановление на staging из CI проекта.** gitops кладёт на хост скрипт
+`/opt/backups/bin/restore-latest.sh`. Проектный CI обновляет staging боевыми
+данными своим же `deploy`-доступом (тем, которым катает стек):
+
+```bash
+ssh deploy@$STAGING_HOST "sudo /opt/backups/bin/restore-latest.sh laravel"
+```
+
+Он тянет последний бэкап (БД + том `storage`), восстанавливает БД (`psql`, креды
+из контейнера) и media, гонит `artisan migrate`. Пароль/borg на стороне CI не нужны.
 
 ---
 

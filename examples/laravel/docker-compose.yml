@@ -120,7 +120,7 @@ services:
         delay: 5s
 
   # Имя сервиса ОБЯЗАНО быть `db`: бэкап в gitops ищет контейнер по
-  # `<stack>_db` (roles/backup/templates/backup-script.sh.j2).
+  # `<stack>_db` (roles/backup/templates/dump-db.sh.j2).
   db:
     image: postgres:18-alpine
     environment:

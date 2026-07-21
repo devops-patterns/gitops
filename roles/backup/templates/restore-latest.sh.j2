@@ -1,0 +1,72 @@
+#!/bin/bash
+# Восстановление ПОСЛЕДНЕГО бэкапа ОДНОГО проекта. Один проект за раз.
+#   restore-latest.sh <project>
+# Прод читает локальный репо, staging — remote (append-only, удалять нельзя).
+# Пароля нет — репозитории без шифрования. Креды БД берём из контейнера.
+set -euo pipefail
+export BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=yes
+{% if borg_restore_rsh %}
+export BORG_RSH="{{ borg_restore_rsh }}"
+{% endif %}
+
+PROJECT="${1:?usage: restore-latest.sh <project>}"
+REPO="{{ borg_restore_repo_base }}/${PROJECT}"
+
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+
+ARCHIVE="$(borg list --last 1 --short "$REPO")"
+if [ -z "$ARCHIVE" ]; then
+    echo "ERROR: no archives in $REPO" >&2
+    exit 1
+fi
+echo "Restoring ${PROJECT} from ${REPO}::${ARCHIVE}"
+
+# borg extract восстанавливает дерево без ведущего '/'.
+( cd "$TMP" && borg extract "${REPO}::${ARCHIVE}" )
+
+DB_SQL="${TMP}{{ backup_base_dir }}/spool/${PROJECT}/db.sql"
+if [ ! -f "$DB_SQL" ]; then
+    echo "ERROR: db.sql not found in archive ($DB_SQL)" >&2
+    exit 1
+fi
+
+CID="$(docker ps -q -f "name=${PROJECT}_db" | head -1)"
+if [ -z "$CID" ]; then
+    echo "ERROR: db container ${PROJECT}_db not found" >&2
+    exit 1
+fi
+DB_USER="$(docker exec "$CID" printenv POSTGRES_USER)"
+DB_NAME="$(docker exec "$CID" printenv POSTGRES_DB)"
+
+# Останавливаем приложение, чтобы никто не писал в БД во время восстановления.
+docker service scale "${PROJECT}_app=0" "${PROJECT}_worker=0" "${PROJECT}_scheduler=0" || true
+sleep 5
+
+docker exec "$CID" psql -U "$DB_USER" -c \
+    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='${DB_NAME}' AND pid <> pg_backend_pid();" postgres
+docker exec "$CID" psql -U "$DB_USER" -c "DROP DATABASE IF EXISTS ${DB_NAME};" postgres
+docker exec "$CID" psql -U "$DB_USER" -c "CREATE DATABASE ${DB_NAME} OWNER ${DB_USER};" postgres
+docker exec -i "$CID" psql -U "$DB_USER" -d "$DB_NAME" < "$DB_SQL"
+
+# Восстанавливаем media (том storage), если он есть в архиве.
+STORAGE_SRC="${TMP}/var/lib/docker/volumes/${PROJECT}_storage/_data"
+if [ -d "$STORAGE_SRC" ]; then
+    VOL="$(docker volume inspect "${PROJECT}_storage" --format '{{ '{{' }}.Mountpoint{{ '}}' }}')"
+    rsync -a --delete "${STORAGE_SRC}/" "${VOL}/"
+fi
+
+# Поднимаем сервисы и прогоняем миграции.
+docker service scale "${PROJECT}_app=1" "${PROJECT}_worker=1" "${PROJECT}_scheduler=1"
+
+APP_CID=""
+for _ in $(seq 1 30); do
+    APP_CID="$(docker ps -q -f "name=${PROJECT}_app" | head -1)"
+    [ -n "$APP_CID" ] && break
+    sleep 5
+done
+if [ -n "$APP_CID" ]; then
+    docker exec "$APP_CID" php artisan migrate --force || true
+fi
+
+echo "Restore of ${PROJECT} complete."

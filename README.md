@@ -5,8 +5,8 @@
 ## Что делает
 
 - **Провизионинг серверов с нуля** — deploy-юзер (CI) + именные админ-аккаунты, SSH hardening, firewall, fail2ban, Docker Swarm, Traefik + TLS, мониторинг
-- **Бэкапы** — cron-джобы по расписанию из `stacks/<project>/vars.yml` (переезжают на borgmatic, см. «Бэкапы»)
-- **Восстановление** — restore БД из бэкапа на staging (`make restore-db`)
+- **Бэкапы** — borgmatic → local + remote borg (append-only, без шифрования), расписание per-project из `stacks/<project>/vars.yml`
+- **Восстановление** — restore одного проекта на staging (`make restore-db`)
 - **DNS** — обновление записей в Cloudflare через API
 
 **Границы ответственности:**
@@ -36,13 +36,15 @@ gitops не рендерит и не деплоит стеки проектов 
 inventories/
   production/              # production-сервер
   staging/                 # staging-сервер
+  backup/                  # backup-сервер (borg-хранилище)
 
 roles/
   common/                  # SSH, firewall, fail2ban, deploy + admin users
   docker/                  # Docker CE + Swarm init + сеть traefik-ingress
   traefik/                 # Reverse proxy, Let's Encrypt
   monitoring/              # Uptime Kuma + Beszel hub (только staging)
-  backup/                  # Cron-бэкапы, S3, restore
+  backup/                  # borgmatic на прод/стейдже (бэкап + restore)
+  borg_server/             # настройка backup-сервера (borg, append-only, ретеншен)
   cloudflare_dns/          # Обновление DNS через Cloudflare API
 
 stacks/
@@ -57,9 +59,11 @@ examples/
 
 playbooks/
   provision.yml            # Полная настройка сервера с нуля
+  provision-backup-server.yml  # Настройка backup-сервера (borg, аддитивно)
   deploy-infra.yml         # Обновить Traefik, мониторинг
   backup.yml               # Ручной запуск бэкапа
-  restore-db.yml           # Восстановить БД на staging из S3
+  restore-db.yml           # Восстановить проект (staging/prod)
+  fetch-dump.yml           # Скачать plain-дамп проекта в ./dumps/
   update-dns.yml           # Обновить DNS в Cloudflare
   upgrade.yml              # apt dist-upgrade + reboot при необходимости
 ```
@@ -112,7 +116,9 @@ make provision ENV=staging INITIAL_USER=ubuntu INITIAL_PORT=2200
 3. Настраивает SSH (нестандартный порт из `SSH_PORT`, отключает root login и пароли)
 4. Ставит Docker, инициализирует Swarm, создаёт сеть `traefik-ingress`
 5. Разворачивает Traefik, мониторинг
-6. Кладёт host-level AWS-креденшелы (чтобы restore-db работал без стеков)
+6. Ставит borgmatic и кладёт скрипты бэкапа/восстановления (прод) или только restore (staging)
+
+> BACKUP-сервер настраивается отдельно: `make provision-backup-server` (см. «Бэкапы»).
 
 Проектные стеки gitops не деплоит вообще — их раскатывает CI самого проекта (`docker stack deploy`). См. [`examples/laravel/`](examples/laravel/).
 
@@ -156,40 +162,61 @@ admin_users:
 
 ## Бэкапы
 
-> **Переезжают на borgmatic (Задача 2).** Автоматический cron сейчас **не настраивается**: роль `backup` вызывалась из удалённого `deploy-stacks.yml`, её вызов пока никуда не перенесён. Ручной запуск и restore ниже — рабочие; расписание в `vars.yml` вступит в силу после Задачи 2.
+Бэкапы через **borgmatic** (обёртка над borg): дедуп, ретеншен, защита от удаления. **Без шифрования** (`--encryption=none`) — пароля нет нигде.
 
-Расписание и хранение задаются через `stacks/<project>/vars.yml`:
+### Участники
+
+- **ПРОД** снимает бэкап (БД + media) и пишет в **два** репозитория: локально (`/opt/backups/borg/<project>`, быстрый откат) и на удалённый **BACKUP-сервер** (DR).
+- **BACKUP-сервер** — свой VPS с borg-хранилищем. Настраивается аддитивно (`make provision-backup-server`) — на существующем сервере ставится borg, заводится юзер `borg` + его `authorized_keys` + cron ретеншена; чужое не трогается.
+- **STAGING** бэкапы не снимает — только восстанавливает последнюю копию с BACKUP-сервера.
+
+### Главное про безопасность: append-only
+
+Ключи прод→BACKUP и staging→BACKUP работают в режиме **append-only**: писать/читать можно, **удалять — нельзя**. Даже полностью скомпрометированный прод не сотрёт удалённые копии. Ретеншен (удаление старого) делает **только сам BACKUP-сервер** локально — единственная точка с правом удаления. Кража/чтение копий из модели угроз исключены осознанно (данные и так лежат без шифрования), защищаемся только от удаления.
+
+### Расписание и ретеншен
+
+Частота бэкапа **у каждого проекта своя** — cron-строка в `stacks/<project>/vars.yml`:
 ```yaml
-backup_schedule: "0 2 * * *"  # ежедневно в 2:00
-backup_retention_days: 30
+backup_schedule: "0 2 * * *"  # ежедневно в 2:00 (кто-то — "0 */3 * * *", раз в 3 часа)
 ```
+Ретеншен общий, в `inventories/*/group_vars/all.yml` (`borg_keep_daily/weekly/monthly`, по умолчанию 7/4/6).
 
-Бэкап включает:
-- PostgreSQL dump (`pg_dump -Fc --no-owner`; креды читаются из контейнера `<project>_db`, gitops их не хранит)
-- Laravel storage (tar.gz)
-- Метаданные (JSON)
+Что попадает в бэкап: дамп PostgreSQL (`pg_dump`, plain SQL; креды читаются из контейнера `<project>_db`, gitops их не хранит) + том `<project>_storage` (media).
 
-Хранение: локально `/opt/backups/<project>/` + S3. Последний успешный бэкап доступен через симлинк `latest` (локально) и фиксированный префикс `latest/` (S3).
-
-### Pre-deploy (вызывается из CI проекта)
+### Настройка BACKUP-сервера
 
 ```bash
-ssh deploy@prod "/opt/backups/scripts/backup-laravel.sh pre-deploy-v1.2.3"
+make provision-backup-server
 ```
+Подключается под `BACKUP_SERVER_SSH_USER` тем же `DEPLOY_SSH_PRIVATE_KEY` — добавь `DEPLOY_SSH_PUBLIC_KEY` в его `authorized_keys` один раз заранее.
 
-### Ручной запуск
+### Ручной запуск бэкапа
 
 ```bash
 make backup ENV=production PROJECT=laravel
 ```
 
-### Восстановление на staging
+### Восстановление (по одному проекту)
 
 ```bash
-make restore-db ENV=staging PROJECT=laravel
+make restore-db ENV=staging PROJECT=laravel      # один проект
+make restore-all ENV=staging                     # все (только первичная раскатка)
+```
+Тянет последний архив проекта, останавливает приложение, восстанавливает БД (`psql`) и media, запускает миграции. Проектный CI может дёргать то же самое своим `deploy`-доступом:
+```bash
+ssh deploy@$STAGING_HOST "sudo /opt/backups/bin/restore-latest.sh laravel"
 ```
 
-Скачивает последний бэкап из S3 (`latest/db.dump`), останавливает приложение, восстанавливает БД, запускает миграции.
+### Скачать дамп себе (без borg и пароля)
+
+При каждом бэкапе прод держит plain-копию последнего дампа в `/opt/backups/latest/<project>/`. Скачать:
+```bash
+make fetch-dump ENV=production PROJECT=laravel    # → ./dumps/laravel/{db.sql,storage.tar.gz}
+# или напрямую:
+scp -r deploy@$PROD_HOST:/opt/backups/latest/laravel ./dumps/
+psql mydb < ./dumps/laravel/db.sql                # локально, без borg и пароля
+```
 
 ## GitHub Actions
 
@@ -212,7 +239,10 @@ make restore-db ENV=staging PROJECT=laravel
 - `DEPLOY_SSH_PRIVATE_KEY` — приватный SSH-ключ
 - `DEPLOY_SSH_PUBLIC_KEY` — публичный SSH-ключ
 - `PROD_HOST` / `STAGING_HOST` — IP серверов
-- `S3_ACCESS_KEY`, `S3_SECRET_KEY` — доступ к S3
+- `BACKUP_SERVER_HOST` — IP backup-сервера
+- `BACKUP_SERVER_SSH_HOSTKEY` — хост-ключ backup-сервера (для known_hosts)
+- `BORG_APPEND_SSH_PRIVATE_KEY` — ключ прод→backup (append-only), в production
+- `BORG_RESTORE_SSH_PRIVATE_KEY` — ключ staging→backup (append-only), в staging
 - `CLOUDFLARE_API_TOKEN` — токен Cloudflare
 - `TRAEFIK_DASHBOARD_PASSWORD` — пароль Traefik dashboard (plain, роль хеширует сама)
 
@@ -221,7 +251,6 @@ make restore-db ENV=staging PROJECT=laravel
 - `DEPLOY_USER` — `deploy`
 - `SSH_PORT` — порт SSH
 - `ACME_EMAIL` — email для Let's Encrypt
-- `S3_BUCKET`, `S3_ENDPOINT` — настройки S3
 - `TRAEFIK_DASHBOARD_USER` — `admin`
 
 ## Домены
@@ -283,7 +312,7 @@ Rolling update в Docker Swarm работает только если совпа
 2. Обновить IP в `.env` / GitHub Secrets
 3. `make provision ENV=production INITIAL_USER=root`
 4. CI проекта: `docker stack deploy` (поднять стек — шаг на стороне проекта)
-5. `make restore-db ENV=production PROJECT=laravel` (после Задачи 2 — рабочий restore)
+5. `make restore-db ENV=production PROJECT=laravel` (восстановить БД + media из бэкапа)
 6. `make update-dns ENV=production`
 
 Время восстановления: ~15 минут.

@@ -73,10 +73,9 @@
     - monitoring
 
   post_tasks:
-    # Host-level AWS credentials so restore-db works before any stack exists.
-    # Project backup cron jobs move to borgmatic in Task 2; not set up here yet.
-    - name: Setup AWS credentials for S3 (host-level)
+    # Бэкапы borgmatic: прод снимает (backup_enabled=true), staging только
+    # восстанавливает. Пропускается, если backup-сервер не сконфигурирован.
+    - name: Setup borgmatic backups (prod) / restore tooling (staging)
       ansible.builtin.include_role:
         name: backup
-        tasks_from: setup-aws.yml
-      when: backup_s3_access_key | default('') | length > 0
+      when: backup_server_host | default('') | length > 0

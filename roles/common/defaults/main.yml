@@ -22,6 +22,7 @@ common_packages:
   - curl
   - git
   - unzip
+  - rsync                    # used by backup role's restore-latest.sh (media restore)
   - apt-transport-https
   - ca-certificates
   - gnupg

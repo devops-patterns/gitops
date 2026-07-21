@@ -18,6 +18,7 @@ domains:
   production: "laravel.{{ base_domain }}"
   staging: "laravel-staging.{{ base_domain }}"
 
-# Backup (production only). Активируется в Задаче 2 (borgmatic).
-backup_schedule: "0 2 * * *"  # Daily at 2:00 AM
-backup_retention_days: 30
+# Backup (production only). Частота бэкапа именно этого проекта — cron-строка;
+# по ней borgmatic-cron снимает бэкап. Ретеншен задаётся глобально в group_vars
+# (borg_keep_daily/weekly/monthly), remote чистит сам backup-сервер.
+backup_schedule: "0 2 * * *"  # ежедневно в 2:00

@@ -13,19 +13,6 @@
     name: "{{ common_packages }}"
     state: present
 
-# AWS CLI — Ubuntu 24.04 dropped the awscli deb, snap is the official path.
-# Used by backup role for S3/R2 operations (cron backups + restore-db).
-- name: Install AWS CLI (snap)
-  community.general.snap:
-    name: aws-cli
-    classic: true
-
-- name: Symlink aws to /usr/local/bin (cron & ansible shell don't have /snap/bin)
-  ansible.builtin.file:
-    src: /snap/bin/aws
-    dest: /usr/local/bin/aws
-    state: link
-
 - name: Enable unattended upgrades
   ansible.builtin.apt:
     name:

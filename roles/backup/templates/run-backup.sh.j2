@@ -1,0 +1,11 @@
+#!/bin/bash
+# Один прогон бэкапа проекта: пишем архив в оба репо (local + remote), затем
+# ретеншен ТОЛЬКО локального (remote append-only — его чистит backup-сервер).
+set -euo pipefail
+export BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=yes
+
+PROJECT="${1:?usage: run-backup.sh <project>}"
+CFG="/etc/borgmatic.d/${PROJECT}.yaml"
+
+borgmatic --config "$CFG" create --verbosity 1
+borgmatic --config "$CFG" prune compact --repository local --verbosity 1

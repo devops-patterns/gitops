@@ -1,0 +1,35 @@
+---
+# Прод: устанавливает скрипты бэкапа/восстановления и настраивает borgmatic +
+# cron по каждому проекту из active_projects.
+
+- name: Install shared backup scripts
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "{{ backup_base_dir }}/bin/{{ item }}"
+    mode: "0750"
+  loop:
+    - dump-db.sh
+    - update-latest.sh
+    - run-backup.sh
+
+# Прод восстанавливается из ЛОКАЛЬНОГО репо (быстро, без сети).
+- name: Install restore script (production restores from local repo)
+  ansible.builtin.template:
+    src: restore-latest.sh.j2
+    dest: "{{ backup_base_dir }}/bin/restore-latest.sh"
+    mode: "0750"
+  vars:
+    borg_restore_repo_base: "{{ backup_base_dir }}/borg"
+    borg_restore_rsh: ""
+
+- name: Ensure borgmatic config directory
+  ansible.builtin.file:
+    path: /etc/borgmatic.d
+    state: directory
+    mode: "0750"
+
+- name: Configure per-project backups
+  ansible.builtin.include_tasks: setup-project-backup.yml
+  loop: "{{ active_projects }}"
+  loop_control:
+    loop_var: backup_project

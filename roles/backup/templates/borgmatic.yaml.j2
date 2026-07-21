@@ -1,0 +1,29 @@
+# borgmatic-конфиг проекта {{ project_name }}. Схема borgmatic 1.8+ (плоская).
+# Для borgmatic <1.8 ключи надо завернуть в location:/storage:/retention:/hooks:.
+#
+# Репозитории БЕЗ шифрования (--encryption=none) — пароля нет. Remote — append-only:
+# писать можно, удалять нельзя; ретеншен remote делает сам backup-сервер.
+source_directories:
+    - {{ backup_base_dir }}/spool/{{ project_name }}
+    - /var/lib/docker/volumes/{{ project_name }}_storage/_data
+
+repositories:
+    - path: {{ backup_base_dir }}/borg/{{ project_name }}
+      label: local
+    - path: ssh://{{ backup_server_ssh_user }}@{{ backup_server_host }}/./repos/{{ project_name }}
+      label: remote
+
+ssh_command: ssh -i {{ borg_ssh_key_path }} -o StrictHostKeyChecking=yes
+
+# Ретеншен (применяется prune'ом; на remote его гоняет backup-сервер).
+keep_daily: {{ borg_keep_daily }}
+keep_weekly: {{ borg_keep_weekly }}
+keep_monthly: {{ borg_keep_monthly }}
+
+# БД в контейнере — дампим сами перед бэкапом. Креды из контейнера, gitops их не хранит.
+before_backup:
+    - {{ backup_base_dir }}/bin/dump-db.sh {{ project_name }}
+
+# После бэкапа обновляем plain-копию последнего дампа для простого scp (без borg/пароля).
+after_backup:
+    - {{ backup_base_dir }}/bin/update-latest.sh {{ project_name }}

@@ -1,0 +1,21 @@
+#!/bin/bash
+# Обновляет plain-копию последнего бэкапа для простого скачивания по scp
+# (без borg и пароля). Плейнтекст на хосте — осознанно: по модели угроз кража
+# не критична, защищаемся только от удаления (append-only на remote).
+set -euo pipefail
+
+PROJECT="${1:?usage: update-latest.sh <project>}"
+SPOOL="{{ backup_base_dir }}/spool/${PROJECT}"
+LATEST="{{ backup_base_dir }}/latest/${PROJECT}"
+mkdir -p "$LATEST"
+
+cp -f "${SPOOL}/db.sql" "${LATEST}/db.sql"
+
+VOL="$(docker volume inspect "${PROJECT}_storage" --format '{{ '{{' }}.Mountpoint{{ '}}' }}' 2>/dev/null || true)"
+if [ -n "$VOL" ] && [ -d "$VOL" ]; then
+    tar czf "${LATEST}/storage.tar.gz" -C "$VOL" .
+fi
+
+# Отдаём на скачивание оператору (deploy).
+chown -R {{ deploy_user }}:{{ deploy_user }} "$LATEST"
+chmod -R u=rwX,go=rX "$LATEST"
