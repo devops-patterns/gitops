@@ -31,4 +31,4 @@
         src: "/opt/backups/latest/{{ project_name }}/storage.tar.gz"
         dest: "dumps/{{ project_name }}/storage.tar.gz"
         flat: true
-      ignore_errors: true
+        fail_on_missing: false

@@ -29,8 +29,8 @@ if [ ! -f "$VENV/bin/pip" ]; then
     python3 -m venv "$VENV"
 fi
 
-# Install Ansible
-"$VENV/bin/pip" install --quiet --upgrade pip ansible
+# Install Ansible (+ ansible-lint for `make lint`)
+"$VENV/bin/pip" install --quiet --upgrade pip ansible ansible-lint
 
 # Install Galaxy collections
 "$VENV/bin/ansible-galaxy" collection install -r requirements.yml

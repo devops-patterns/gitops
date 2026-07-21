@@ -13,7 +13,7 @@
 #
 # All systemctl work is deferred via async+sleep so the current task returns
 # (and ansible disconnects gracefully) before sshd kills our session.
-- name: Switch to standalone sshd and apply new config
+- name: Switch to standalone sshd and apply new config  # noqa: no-handler
   ansible.builtin.shell: |
     sleep 3
     systemctl disable --now ssh.socket 2>/dev/null || true

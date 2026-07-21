@@ -51,13 +51,14 @@
     name: traefik_traefik-config
     state: present
 
-- name: Copy Traefik config to volume
+- name: Copy Traefik config to volume  # noqa: no-handler
   ansible.builtin.command: >
     docker run --rm
     -v /opt/traefik/config/traefik.yml:/src/traefik.yml:ro
     -v traefik_traefik-config:/dest
     alpine cp /src/traefik.yml /dest/traefik.yml
   when: traefik_config.changed
+  changed_when: true
 
 - name: Deploy Traefik stack
   ansible.builtin.command: >
@@ -65,6 +66,7 @@
     -c /opt/traefik/docker-compose.yml
     traefik
   when: traefik_config.changed or traefik_compose.changed
+  changed_when: true
 
 - name: Ensure Traefik stack is deployed
   ansible.builtin.command: docker stack ls --format '{{ '{{' }}.Name{{ '}}' }}'
@@ -77,3 +79,4 @@
     -c /opt/traefik/docker-compose.yml
     traefik
   when: "'traefik' not in stack_list.stdout"
+  changed_when: true

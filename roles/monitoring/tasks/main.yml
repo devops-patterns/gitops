@@ -26,3 +26,4 @@
     -c /opt/monitoring/docker-compose.yml
     monitoring
   when: monitoring_enabled and (monitoring_compose.changed or 'monitoring' not in stack_list.stdout)
+  changed_when: true

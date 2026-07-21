@@ -14,7 +14,10 @@
     # Traefik dashboard
     - name: Add Traefik dashboard domain
       ansible.builtin.set_fact:
-        dns_records: "{{ dns_records + [{'name': 'traefik' + ('-staging' if env == 'staging' else '') + '.' + base_domain, 'type': 'A', 'content': ansible_host, 'proxied': true}] }}"
+        dns_records: >-
+          {{ dns_records + [{'name': 'traefik' + ('-staging' if env == 'staging'
+          else '') + '.' + base_domain, 'type': 'A', 'content': ansible_host,
+          'proxied': true}] }}
       when: traefik_dashboard_enabled | default(false)
 
     # Monitoring (only staging)

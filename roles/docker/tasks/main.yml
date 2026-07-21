@@ -69,3 +69,4 @@
     --attachable
     {{ traefik_network_name }}
   when: traefik_network_name not in network_check.stdout
+  changed_when: true

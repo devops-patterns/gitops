@@ -1,9 +1,9 @@
 ---
-- name: "{{ backup_project }} | Load project vars"
+- name: "Load project vars — {{ backup_project }}"
   ansible.builtin.include_vars:
     file: "{{ playbook_dir }}/../stacks/{{ backup_project }}/vars.yml"
 
-- name: "{{ backup_project }} | Create project dirs (spool, local repo parent, latest)"
+- name: "Create project dirs (spool, local repo parent, latest) — {{ backup_project }}"
   ansible.builtin.file:
     path: "{{ item }}"
     state: directory
@@ -13,14 +13,14 @@
     - "{{ backup_base_dir }}/borg/{{ project_name }}"
     - "{{ backup_base_dir }}/latest/{{ project_name }}"
 
-- name: "{{ backup_project }} | Template borgmatic config"
+- name: "Template borgmatic config — {{ backup_project }}"
   ansible.builtin.template:
     src: borgmatic.yaml.j2
     dest: "/etc/borgmatic.d/{{ project_name }}.yaml"
     mode: "0640"
 
 # Локальный репо: идемпотентно через creates (config появляется после init).
-- name: "{{ backup_project }} | Init local borg repo"
+- name: "Init local borg repo — {{ backup_project }}"
   ansible.builtin.command:
     cmd: "borg init --encryption=none {{ backup_base_dir }}/borg/{{ project_name }}"
     creates: "{{ backup_base_dir }}/borg/{{ project_name }}/config"
@@ -28,7 +28,7 @@
     BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK: "yes"
 
 # Remote репо: creates по локальному пути не сработает — ловим "already exists".
-- name: "{{ backup_project }} | Init remote borg repo (idempotent)"
+- name: "Init remote borg repo, idempotent — {{ backup_project }}"
   ansible.builtin.command:
     cmd: >-
       borg init --encryption=none
@@ -44,7 +44,7 @@
 
 # Одно cron-задание на проект, своя частота из backup_schedule (как в старом
 # setup-project-backup.yml). Крутится root: нужен docker + ключ в /root/.ssh.
-- name: "{{ backup_project }} | Schedule backup cron"
+- name: "Schedule backup cron — {{ backup_project }}"
   ansible.builtin.cron:
     name: "backup-{{ project_name }}"
     user: root
