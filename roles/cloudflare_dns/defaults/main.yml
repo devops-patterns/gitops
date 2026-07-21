@@ -1,7 +1,7 @@
 ---
-cloudflare_api_token: ""
-cloudflare_zone_name: "{{ base_domain }}"
-dns_records: []
+cloudflare_dns_api_token: ""
+cloudflare_dns_zone_name: "{{ base_domain }}"
+cloudflare_dns_records: []
 # - name: example.com
 #   type: A
 #   content: "1.2.3.4"

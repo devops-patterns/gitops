@@ -9,4 +9,4 @@
     mode: "0750"
   vars:
     borg_restore_repo_base: "ssh://{{ backup_server_ssh_user }}@{{ backup_server_host }}/./repos"
-    borg_restore_rsh: "ssh -i {{ borg_ssh_key_path }} -o StrictHostKeyChecking=yes"
+    borg_restore_rsh: "ssh -i {{ backup_borg_ssh_key_path }} -o StrictHostKeyChecking=yes"

@@ -1,17 +1,17 @@
 ---
 # Юзер и каталог репозиториев на backup-сервере
-borg_user: borg
-borg_repos_dir: /home/borg/repos
+borg_server_user: borg
+borg_server_repos_dir: /home/borg/repos
 
 # Публичные ключи клиентов, которым разрешён append-only доступ (писать/читать
 # можно, удалять — нельзя). Список задаётся в inventories/backup/group_vars.
 # Каждый элемент: {name: <метка>, key: <ssh-pubkey>}.
-borg_client_pubkeys: []
+borg_server_client_pubkeys: []
 
 # Ретеншен: этот сервер — единственная точка с правом удаления.
-borg_keep_daily: 7
-borg_keep_weekly: 4
-borg_keep_monthly: 6
+borg_server_keep_daily: 7
+borg_server_keep_weekly: 4
+borg_server_keep_monthly: 6
 
 # Расписание локального prune+compact (cron-поля)
-borg_prune_schedule: "0 5 * * *"
+borg_server_prune_schedule: "0 5 * * *"

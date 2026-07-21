@@ -5,7 +5,7 @@
     dest: /etc/ssh/sshd_config
     mode: "0644"
     validate: "sshd -t -f %s"
-  register: sshd_config_result
+  register: common_sshd_config_result
 
 # Ubuntu 22.04+ uses socket activation — ssh.socket holds the listen fd on
 # port 22 and sshd inherits it, ignoring `Port` from sshd_config. We disable
@@ -21,4 +21,4 @@
     systemctl restart ssh.service
   async: 60
   poll: 0
-  when: sshd_config_result.changed
+  when: common_sshd_config_result.changed

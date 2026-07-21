@@ -13,12 +13,12 @@ repositories:
     - path: ssh://{{ backup_server_ssh_user }}@{{ backup_server_host }}/./repos/{{ project_name }}
       label: remote
 
-ssh_command: ssh -i {{ borg_ssh_key_path }} -o StrictHostKeyChecking=yes
+ssh_command: ssh -i {{ backup_borg_ssh_key_path }} -o StrictHostKeyChecking=yes
 
 # Ретеншен (применяется prune'ом; на remote его гоняет backup-сервер).
-keep_daily: {{ borg_keep_daily }}
-keep_weekly: {{ borg_keep_weekly }}
-keep_monthly: {{ borg_keep_monthly }}
+keep_daily: {{ backup_keep_daily }}
+keep_weekly: {{ backup_keep_weekly }}
+keep_monthly: {{ backup_keep_monthly }}
 
 # БД в контейнере — дампим сами перед бэкапом. Креды из контейнера, gitops их не хранит.
 before_backup:

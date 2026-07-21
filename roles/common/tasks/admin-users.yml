@@ -17,7 +17,7 @@
     # "*" (not "!") keeps the account open for key-based login while disabling
     # password auth — same rationale as the deploy user.
     password: "*"
-  loop: "{{ admin_users }}"
+  loop: "{{ admin_users | default([]) }}"
   loop_control:
     label: "{{ item.name }}"
   when: item.ssh_keys | select | list | length > 0
@@ -27,7 +27,7 @@
     user: "{{ item.0.name }}"
     key: "{{ item.1 }}"
     state: present
-  loop: "{{ admin_users | subelements('ssh_keys') }}"
+  loop: "{{ admin_users | default([]) | subelements('ssh_keys') }}"
   loop_control:
     label: "{{ item.0.name }}"
   when: item.1 | length > 0
@@ -38,7 +38,7 @@
     dest: "/etc/sudoers.d/{{ item.name }}"
     mode: "0440"
     validate: "visudo -cf %s"
-  loop: "{{ admin_users }}"
+  loop: "{{ admin_users | default([]) }}"
   loop_control:
     label: "{{ item.name }}"
   when: item.ssh_keys | select | list | length > 0

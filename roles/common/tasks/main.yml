@@ -1,7 +1,7 @@
 ---
 - name: Set timezone
   community.general.timezone:
-    name: "{{ timezone }}"
+    name: "{{ common_timezone }}"
 
 - name: Update apt cache
   ansible.builtin.apt:
@@ -23,7 +23,7 @@
 - name: Create deploy user
   ansible.builtin.user:
     name: "{{ deploy_user }}"
-    shell: "{{ deploy_user_shell }}"
+    shell: "{{ common_deploy_user_shell }}"
     groups: sudo
     append: true
     create_home: true
@@ -34,9 +34,9 @@
 - name: Set authorized key for deploy user
   ansible.posix.authorized_key:
     user: "{{ deploy_user }}"
-    key: "{{ deploy_user_ssh_key }}"
+    key: "{{ common_deploy_user_ssh_key }}"
     state: present
-  when: deploy_user_ssh_key | length > 0
+  when: common_deploy_user_ssh_key | length > 0
 
 - name: Allow deploy user to sudo without password
   ansible.builtin.copy:

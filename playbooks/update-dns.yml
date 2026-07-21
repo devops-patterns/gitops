@@ -7,15 +7,15 @@
 
   pre_tasks:
     # Collect all domains automatically from configs
-    - name: Initialize dns_records list
+    - name: Initialize cloudflare_dns_records list
       ansible.builtin.set_fact:
-        dns_records: "{{ dns_records_extra | default([]) }}"
+        cloudflare_dns_records: "{{ dns_records_extra | default([]) }}"
 
     # Traefik dashboard
     - name: Add Traefik dashboard domain
       ansible.builtin.set_fact:
-        dns_records: >-
-          {{ dns_records + [{'name': 'traefik' + ('-staging' if env == 'staging'
+        cloudflare_dns_records: >-
+          {{ cloudflare_dns_records + [{'name': 'traefik' + ('-staging' if env == 'staging'
           else '') + '.' + base_domain, 'type': 'A', 'content': ansible_host,
           'proxied': true}] }}
       when: traefik_dashboard_enabled | default(false)
@@ -23,7 +23,7 @@
     # Monitoring (only staging)
     - name: Add monitoring domains
       ansible.builtin.set_fact:
-        dns_records: "{{ dns_records + [{'name': item, 'type': 'A', 'content': ansible_host, 'proxied': true}] }}"
+        cloudflare_dns_records: "{{ cloudflare_dns_records + [{'name': item, 'type': 'A', 'content': ansible_host, 'proxied': true}] }}"
       loop:
         - "uptime.{{ base_domain }}"
         - "beszel.{{ base_domain }}"

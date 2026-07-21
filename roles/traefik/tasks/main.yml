@@ -70,7 +70,7 @@
 
 - name: Ensure Traefik stack is deployed
   ansible.builtin.command: docker stack ls --format '{{ '{{' }}.Name{{ '}}' }}'
-  register: stack_list
+  register: traefik_stack_list
   changed_when: false
 
 - name: Deploy Traefik stack (initial)
@@ -78,5 +78,5 @@
     docker stack deploy
     -c /opt/traefik/docker-compose.yml
     traefik
-  when: "'traefik' not in stack_list.stdout"
+  when: "'traefik' not in traefik_stack_list.stdout"
   changed_when: true

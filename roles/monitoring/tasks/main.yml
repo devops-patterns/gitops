@@ -16,7 +16,7 @@
 
 - name: Check if monitoring stack is deployed
   ansible.builtin.command: docker stack ls --format '{{ '{{' }}.Name{{ '}}' }}'
-  register: stack_list
+  register: monitoring_stack_list
   changed_when: false
   when: monitoring_enabled
 
@@ -25,5 +25,5 @@
     docker stack deploy
     -c /opt/monitoring/docker-compose.yml
     monitoring
-  when: monitoring_enabled and (monitoring_compose.changed or 'monitoring' not in stack_list.stdout)
+  when: monitoring_enabled and (monitoring_compose.changed or 'monitoring' not in monitoring_stack_list.stdout)
   changed_when: true

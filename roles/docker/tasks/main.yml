@@ -55,11 +55,11 @@
 - name: Initialize Docker Swarm
   community.docker.docker_swarm:
     state: present
-    advertise_addr: "{{ swarm_advertise_addr }}"
+    advertise_addr: "{{ docker_swarm_advertise_addr }}"
 
 - name: Check if traefik-ingress network exists
   ansible.builtin.command: docker network ls --filter name={{ traefik_network_name }} --format '{{ '{{' }}.Name{{ '}}' }}'
-  register: network_check
+  register: docker_network_check
   changed_when: false
 
 - name: Create traefik-ingress overlay network
@@ -68,5 +68,5 @@
     --driver overlay
     --attachable
     {{ traefik_network_name }}
-  when: traefik_network_name not in network_check.stdout
+  when: traefik_network_name not in docker_network_check.stdout
   changed_when: true

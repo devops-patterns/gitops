@@ -45,7 +45,7 @@ borg_ssh_private_key: "{{ lookup('env', 'BORG_RESTORE_SSH_PRIVATE_KEY') }}"
 monitoring_enabled: true
 
 # Cloudflare
-cloudflare_api_token: "{{ lookup('env', 'CLOUDFLARE_API_TOKEN') }}"
+cloudflare_dns_api_token: "{{ lookup('env', 'CLOUDFLARE_API_TOKEN') }}"
 
 # Extra DNS records (optional, added to auto-collected ones)
 # dns_records_extra:
@@ -53,6 +53,10 @@ cloudflare_api_token: "{{ lookup('env', 'CLOUDFLARE_API_TOKEN') }}"
 #     type: A
 #     content: "{{ ansible_host }}"
 #     proxied: true
+
+# Traefik ingress network — shared fact consumed by the docker, traefik and
+# monitoring roles (single home, so no role "owns" it).
+traefik_network_name: traefik-ingress
 
 # Traefik
 traefik_acme_email: "{{ lookup('env', 'ACME_EMAIL') }}"

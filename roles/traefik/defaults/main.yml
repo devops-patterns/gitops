@@ -1,6 +1,5 @@
 ---
 traefik_version: "3"
-traefik_network_name: traefik-ingress
 traefik_acme_email: ""
 traefik_acme_storage: /letsencrypt/acme.json
 traefik_dashboard_enabled: false

@@ -39,16 +39,16 @@ backup_server_host_key: "{{ lookup('env', 'BACKUP_SERVER_SSH_HOSTKEY') }}"
 # Приватный ключ прод→backup (append-only: писать можно, удалять нельзя).
 borg_ssh_private_key: "{{ lookup('env', 'BORG_APPEND_SSH_PRIVATE_KEY') }}"
 # Ретеншен локального репо (remote чистит сам backup-сервер).
-borg_keep_daily: 7
-borg_keep_weekly: 4
-borg_keep_monthly: 6
+backup_keep_daily: 7
+backup_keep_weekly: 4
+backup_keep_monthly: 6
 
 # Monitoring — Uptime Kuma + Beszel hub only run on staging.
 # Beszel agents are installed per-host manually after hub is configured.
 monitoring_enabled: false
 
 # Cloudflare
-cloudflare_api_token: "{{ lookup('env', 'CLOUDFLARE_API_TOKEN') }}"
+cloudflare_dns_api_token: "{{ lookup('env', 'CLOUDFLARE_API_TOKEN') }}"
 
 # Extra DNS records (optional, added to auto-collected ones)
 # dns_records_extra:
@@ -56,6 +56,10 @@ cloudflare_api_token: "{{ lookup('env', 'CLOUDFLARE_API_TOKEN') }}"
 #     type: A
 #     content: "{{ ansible_host }}"
 #     proxied: true
+
+# Traefik ingress network — shared fact consumed by the docker, traefik and
+# monitoring roles (single home, so no role "owns" it).
+traefik_network_name: traefik-ingress
 
 # Traefik
 traefik_acme_email: "{{ lookup('env', 'ACME_EMAIL') }}"

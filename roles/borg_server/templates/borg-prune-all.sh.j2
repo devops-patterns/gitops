@@ -5,16 +5,16 @@
 set -euo pipefail
 export BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=yes
 
-REPOS_DIR="{{ borg_repos_dir }}"
+REPOS_DIR="{{ borg_server_repos_dir }}"
 
 for repo in "$REPOS_DIR"/*/; do
     # Только каталоги, которые реально являются borg-репо.
     [ -f "${repo}config" ] || continue
     echo "[$(date -Iseconds)] prune ${repo}"
     borg prune --list \
-        --keep-daily {{ borg_keep_daily }} \
-        --keep-weekly {{ borg_keep_weekly }} \
-        --keep-monthly {{ borg_keep_monthly }} \
+        --keep-daily {{ borg_server_keep_daily }} \
+        --keep-weekly {{ borg_server_keep_weekly }} \
+        --keep-monthly {{ borg_server_keep_monthly }} \
         "$repo"
     borg compact "$repo"
 done

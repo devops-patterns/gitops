@@ -1,8 +1,8 @@
 ---
 - name: Manage Cloudflare DNS records
   community.general.cloudflare_dns:
-    api_token: "{{ cloudflare_api_token }}"
-    zone: "{{ cloudflare_zone_name }}"
+    api_token: "{{ cloudflare_dns_api_token }}"
+    zone: "{{ cloudflare_dns_zone_name }}"
     record: "{{ item.name }}"
     type: "{{ item.type | default('A') }}"
     value: "{{ item.content | default(ansible_host) }}"
@@ -10,7 +10,7 @@
     ttl: "{{ item.ttl | default(1) }}"
     state: present
     solo: true
-  loop: "{{ dns_records }}"
+  loop: "{{ cloudflare_dns_records }}"
   loop_control:
     label: "{{ item.name }}"
-  when: dns_records | length > 0
+  when: cloudflare_dns_records | length > 0

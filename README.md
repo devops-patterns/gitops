@@ -180,7 +180,7 @@ admin_users:
 ```yaml
 backup_schedule: "0 2 * * *"  # ежедневно в 2:00 (кто-то — "0 */3 * * *", раз в 3 часа)
 ```
-Ретеншен общий, в `inventories/*/group_vars/all.yml` (`borg_keep_daily/weekly/monthly`, по умолчанию 7/4/6).
+Ретеншен общий, в `inventories/*/group_vars/all.yml` (`backup_keep_daily/weekly/monthly` на прод-хосте, `borg_server_keep_*` на backup-сервере, по умолчанию 7/4/6).
 
 Что попадает в бэкап: дамп PostgreSQL (`pg_dump`, plain SQL; креды читаются из контейнера `<project>_db`, gitops их не хранит) + том `<project>_storage` (media).
 

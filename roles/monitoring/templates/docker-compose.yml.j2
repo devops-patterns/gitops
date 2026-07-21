@@ -2,7 +2,7 @@ version: "3.8"
 
 services:
   uptime-kuma:
-    image: louislam/uptime-kuma:{{ uptime_kuma_version }}
+    image: louislam/uptime-kuma:{{ monitoring_uptime_kuma_version }}
     volumes:
       - uptime-kuma-data:/app/data
     networks:
@@ -22,7 +22,7 @@ services:
         - "traefik.http.services.uptime-kuma.loadbalancer.server.port=3001"
 
   beszel:
-    image: henrygd/beszel:{{ beszel_version }}
+    image: henrygd/beszel:{{ monitoring_beszel_version }}
     volumes:
       - beszel-data:/beszel_data
     networks:

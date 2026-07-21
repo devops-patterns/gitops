@@ -3,13 +3,13 @@
 backup_base_dir: /opt/backups
 
 # Приватный SSH-ключ к backup-серверу (append на проде, restore на стейдже).
-borg_ssh_key_path: /root/.ssh/borg_ed25519
+backup_borg_ssh_key_path: /root/.ssh/borg_ed25519
 
 # Юзер borg на backup-сервере (совпадает с roles/borg_server).
 backup_server_ssh_user: borg
 
 # Ретеншен локального репо на проде (remote чистит сам backup-сервер).
 # Переопределяется в inventories/*/group_vars.
-borg_keep_daily: 7
-borg_keep_weekly: 4
-borg_keep_monthly: 6
+backup_keep_daily: 7
+backup_keep_weekly: 4
+backup_keep_monthly: 6

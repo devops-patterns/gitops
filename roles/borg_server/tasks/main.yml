@@ -12,7 +12,7 @@
 
 - name: Create borg user
   ansible.builtin.user:
-    name: "{{ borg_user }}"
+    name: "{{ borg_server_user }}"
     shell: /bin/bash
     create_home: true
     # "*" = вход по паролю невозможен, но аккаунт не заблокирован (ключевой вход ок).
@@ -20,18 +20,18 @@
 
 - name: Create repos directory
   ansible.builtin.file:
-    path: "{{ borg_repos_dir }}"
+    path: "{{ borg_server_repos_dir }}"
     state: directory
-    owner: "{{ borg_user }}"
-    group: "{{ borg_user }}"
+    owner: "{{ borg_server_user }}"
+    group: "{{ borg_server_user }}"
     mode: "0700"
 
 - name: Create borg log directory
   ansible.builtin.file:
-    path: "/home/{{ borg_user }}/logs"
+    path: "/home/{{ borg_server_user }}/logs"
     state: directory
-    owner: "{{ borg_user }}"
-    group: "{{ borg_user }}"
+    owner: "{{ borg_server_user }}"
+    group: "{{ borg_server_user }}"
     mode: "0755"
 
 # Каждый клиентский ключ запирается forced-command'ом на `borg serve --append-only`
@@ -39,12 +39,12 @@
 # шелла/форвардинга нет (restrict).
 - name: Grant append-only access to client keys
   ansible.posix.authorized_key:
-    user: "{{ borg_user }}"
+    user: "{{ borg_server_user }}"
     key: "{{ item.key }}"
-    key_options: 'command="borg serve --append-only --restrict-to-path {{ borg_repos_dir }}",restrict'
+    key_options: 'command="borg serve --append-only --restrict-to-path {{ borg_server_repos_dir }}",restrict'
     state: present
     exclusive: false
-  loop: "{{ borg_client_pubkeys }}"
+  loop: "{{ borg_server_client_pubkeys }}"
   loop_control:
     label: "{{ item.name }}"
   when: item.key | default('') | length > 0
@@ -59,10 +59,10 @@
 - name: Schedule daily prune + compact
   ansible.builtin.cron:
     name: borg-prune-all
-    user: "{{ borg_user }}"
-    job: "/usr/local/bin/borg-prune-all.sh >> /home/{{ borg_user }}/logs/prune.log 2>&1"
-    minute: "{{ borg_prune_schedule.split(' ')[0] }}"
-    hour: "{{ borg_prune_schedule.split(' ')[1] }}"
-    day: "{{ borg_prune_schedule.split(' ')[2] }}"
-    month: "{{ borg_prune_schedule.split(' ')[3] }}"
-    weekday: "{{ borg_prune_schedule.split(' ')[4] }}"
+    user: "{{ borg_server_user }}"
+    job: "/usr/local/bin/borg-prune-all.sh >> /home/{{ borg_server_user }}/logs/prune.log 2>&1"
+    minute: "{{ borg_server_prune_schedule.split(' ')[0] }}"
+    hour: "{{ borg_server_prune_schedule.split(' ')[1] }}"
+    day: "{{ borg_server_prune_schedule.split(' ')[2] }}"
+    month: "{{ borg_server_prune_schedule.split(' ')[3] }}"
+    weekday: "{{ borg_server_prune_schedule.split(' ')[4] }}"

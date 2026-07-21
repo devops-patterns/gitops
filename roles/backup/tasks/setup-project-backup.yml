@@ -35,12 +35,12 @@
       ssh://{{ backup_server_ssh_user }}@{{ backup_server_host }}/./repos/{{ project_name }}
   environment:
     BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK: "yes"
-    BORG_RSH: "ssh -i {{ borg_ssh_key_path }} -o StrictHostKeyChecking=yes"
-  register: borg_remote_init
-  changed_when: borg_remote_init.rc == 0
+    BORG_RSH: "ssh -i {{ backup_borg_ssh_key_path }} -o StrictHostKeyChecking=yes"
+  register: backup_remote_init
+  changed_when: backup_remote_init.rc == 0
   failed_when:
-    - borg_remote_init.rc != 0
-    - "'already exists' not in (borg_remote_init.stderr | default(''))"
+    - backup_remote_init.rc != 0
+    - "'already exists' not in (backup_remote_init.stderr | default(''))"
 
 # Одно cron-задание на проект, своя частота из backup_schedule (как в старом
 # setup-project-backup.yml). Крутится root: нужен docker + ключ в /root/.ssh.
