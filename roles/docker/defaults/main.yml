@@ -1,6 +1,6 @@
 ---
 docker_edition: ce
 docker_compose_plugin: true
-docker_swarm_advertise_addr: "{{ ansible_default_ipv4.address }}"
+docker_swarm_advertise_addr: "{{ ansible_facts['default_ipv4']['address'] }}"
 # traefik_network_name is shared with the traefik/monitoring roles, so it is
 # defined once in inventory group_vars rather than in any single role's defaults.
