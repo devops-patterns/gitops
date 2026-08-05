@@ -14,3 +14,11 @@ borg_server_client_pubkeys:
 borg_server_keep_daily: 7
 borg_server_keep_weekly: 4
 borg_server_keep_monthly: 6
+
+# Человек-оператор на backup-сервере (аккаунт admin, вход только по ключу, sudo).
+# Заводится provision-backup-server.yml через общий таск common/admin-users.
+# Открытые ключи не секрет — держим прямо здесь. Docker на backup нет → только sudo.
+admin_users:
+  - name: admin
+    ssh_keys:
+      - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJBw2HQz7MOmienWsLY0pBjAigIKdo4WKHah2/5ZwqcM nighthtr@gmail.com"

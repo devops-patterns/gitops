@@ -12,3 +12,12 @@
   become: true
   roles:
     - borg_server
+
+  # Человек-оператор (admin): аддитивно, поверх существующего сервера. Общий таск
+  # роли common зависит только от admin_users (из group_vars) — sshd/ufw/borg-юзер
+  # и прочих ролей common здесь НЕ трогаем.
+  post_tasks:
+    - name: Create human operator accounts (sudo, key-only)
+      ansible.builtin.include_role:
+        name: common
+        tasks_from: admin-users.yml

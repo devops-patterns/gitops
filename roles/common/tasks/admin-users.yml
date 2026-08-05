@@ -3,9 +3,13 @@
 # roles/common/defaults/main.yml). Driven by the `admin_users` list; default empty
 # means nothing here runs and behaviour matches the deploy-only setup.
 #
-# Only users with at least one non-empty key are created — an entry whose key comes
-# from an unset env var (e.g. ADMIN_SSH_PUBLIC_KEY) is skipped rather than creating
-# a login nobody can reach. docker-group membership is granted in the docker role.
+# Only users with at least one non-empty key are created — an entry with no usable
+# key (e.g. an unset lookup) is skipped rather than creating a login nobody can
+# reach. docker-group membership is granted in the docker role.
+#
+# Key REVOCATION: authorized_keys is managed with exclusive=true, so a key dropped
+# from a user's ssh_keys list is removed on the next run. (Removing the whole user
+# from admin_users does NOT delete the account — that needs manual userdel.)
 
 - name: Create admin user
   ansible.builtin.user:
@@ -24,13 +28,18 @@
 
 - name: Set authorized keys for admin users
   ansible.posix.authorized_key:
-    user: "{{ item.0.name }}"
-    key: "{{ item.1 }}"
+    user: "{{ item.name }}"
+    # All of the user's keys in one call (newline-joined); exclusive replaces the
+    # whole authorized_keys, so a key dropped from ssh_keys is pruned next run.
+    # One call per user (not per key) — with exclusive, per-key calls would each
+    # overwrite the previous and only the last key would survive.
+    key: "{{ item.ssh_keys | select | join('\n') }}"
+    exclusive: true
     state: present
-  loop: "{{ admin_users | default([]) | subelements('ssh_keys') }}"
+  loop: "{{ admin_users | default([]) }}"
   loop_control:
-    label: "{{ item.0.name }}"
-  when: item.1 | length > 0
+    label: "{{ item.name }}"
+  when: item.ssh_keys | select | list | length > 0
 
 - name: Allow admin users to sudo without password
   ansible.builtin.copy:

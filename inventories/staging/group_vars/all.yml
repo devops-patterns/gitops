@@ -17,13 +17,14 @@ ssh_port: "{{ lookup('env', 'SSH_PORT') }}"
 # Access model:
 #   deploy — CI/automation account, carries only DEPLOY_SSH_PUBLIC_KEY (private half
 #            in GitHub secrets) — no human keys, so it stays CI-only.
-#   ops    — human operator account (sudo + docker, key-only). Add more admins as
-#            extra admin_users entries; each can carry several keys.
+#   admin  — human operator account (sudo + docker, key-only). Открытые ключи не
+#            секрет — держим прямо здесь; добавить оператора = новая запись
+#            admin_users со своим ключом (у каждого может быть несколько ключей).
 # The split isolates CI-key vs personal-key blast radius and gives per-user audit.
 admin_users:
-  - name: ops
+  - name: admin
     ssh_keys:
-      - "{{ lookup('env', 'ADMIN_SSH_PUBLIC_KEY') }}"
+      - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJBw2HQz7MOmienWsLY0pBjAigIKdo4WKHah2/5ZwqcM nighthtr@gmail.com"
 
 # Firewall
 ufw_allowed_ports:

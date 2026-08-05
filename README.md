@@ -141,7 +141,7 @@ make deploy-infra ENV=staging
 | Аккаунт | Для кого | Ключи | Права |
 |---|---|---|---|
 | `deploy` | CI/автоматизация (ansible, деплой-пайплайны) | только `DEPLOY_SSH_PUBLIC_KEY` (приватный — в GitHub secrets) | sudo NOPASSWD, docker |
-| `ops` (и др. из `admin_users`) | живые операторы — ручные правки, дебаг | их личные ключи (`ADMIN_SSH_PUBLIC_KEY`) | sudo NOPASSWD, docker |
+| `admin` (и др. из `admin_users`) | живые операторы — ручные правки, дебаг | их личные публичные ключи (прописаны прямо в `admin_users`) | sudo NOPASSWD, docker |
 
 Зачем разделять: **изоляция blast radius ключей** (CI-ключ живёт в GitHub — широкая поверхность; личный ключ — на ноутбуке; утёк один — отзываешь его, не трогая другой) и **аудит** (в `auth.log`/`sudo` видно, кто это был — человек или CI).
 
@@ -150,15 +150,54 @@ make deploy-infra ENV=staging
 Все аккаунты — **только по ключу** (`PasswordAuthentication no`, root-логин запрещён, нестандартный SSH-порт, ufw, fail2ban). Имя аккаунта на безопасность не влияет — перебор паролей невозможен.
 
 Настройка операторов — список `admin_users` в `inventories/*/group_vars/all.yml`
-(`deploy` не получает человеческих ключей — только `DEPLOY_SSH_PUBLIC_KEY` — и остаётся CI-only):
+(`deploy` не получает человеческих ключей — только `DEPLOY_SSH_PUBLIC_KEY` — и остаётся CI-only).
+Публичные ключи не секрет — прописываем их прямо в yml:
 ```yaml
 admin_users:
-  - name: ops
+  - name: admin
     ssh_keys:
-      - "{{ lookup('env', 'ADMIN_SSH_PUBLIC_KEY') }}"
+      - "ssh-ed25519 AAAA... me@laptop"
       # - "ssh-ed25519 AAAA... second-admin@laptop"   # можно несколько ключей/юзеров
 ```
 По умолчанию `admin_users: []` — тогда создаётся только `deploy` (обратная совместимость).
+Backup-сервер провизится отдельно (`make provision-backup-server`), но операторов берёт из
+того же `admin_users` в `inventories/backup/group_vars/all.yml`.
+
+### Отзыв ключа
+
+`authorized_keys` операторов управляется с `exclusive: true`, поэтому **отзыв ключа —
+декларативный**: убери ключ из `ssh_keys` и прогони провизионинг заново — ключ вычистится
+с сервера.
+```bash
+# отредактировал admin_users (убрал ключ), затем:
+make provision ENV=staging
+make provision ENV=production
+make provision-backup-server          # если ключ был и на backup
+```
+Оставь у юзера хотя бы один ключ: с полностью пустым `ssh_keys` задача пропускается (guard),
+и файл не трогается — чтобы случайно не обезоружить аккаунт. Чтобы убрать человека целиком,
+см. «Удаление оператора».
+
+### Удаление оператора
+
+Убрать запись из `admin_users` **не удаляет** аккаунт — Ansible лишь перестаёт им управлять
+(тот же принцип, что и с ключами: роли работают на добавление, не на снос). Аккаунт, его
+`$HOME`, `~/.ssh/authorized_keys` и `/etc/sudoers.d/<name>` остаются. Чтобы реально закрыть
+доступ, удали аккаунт **на каждом сервере, где он был** (web-сервера и/или backup):
+```bash
+# зайти админом с сохранённым доступом (или через deploy-ключ из CI)
+ssh -p <SSH_PORT> admin@<HOST>
+
+# 1) прибить активные сессии/процессы юзера и удалить аккаунт вместе с home
+sudo pkill -KILL -u <name> || true
+sudo userdel -r <name>                 # -r удаляет home + ~/.ssh (authorized_keys)
+
+# 2) убрать его sudo
+sudo rm -f /etc/sudoers.d/<name>
+```
+Порядок: **сначала** убери запись из `admin_users` (чтобы следующий прогон её не воссоздал),
+**потом** удали аккаунт на серверах. На backup-сервере `<SSH_PORT>` = `BACKUP_SERVER_SSH_PORT`
+(там sshd не харденится).
 
 ## Бэкапы
 

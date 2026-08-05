@@ -55,7 +55,6 @@ jobs:
           DEPLOY_USER: ${{ vars.DEPLOY_USER || 'deploy' }}
           SSH_PORT: ${{ vars.SSH_PORT || '22' }}
           DEPLOY_SSH_PUBLIC_KEY: ${{ secrets.DEPLOY_SSH_PUBLIC_KEY }}
-          ADMIN_SSH_PUBLIC_KEY: ${{ vars.ADMIN_SSH_PUBLIC_KEY }}
           INITIAL_USER: ${{ inputs.initial_user }}
           INITIAL_PORT: ${{ inputs.initial_port }}
           ACME_EMAIL: ${{ vars.ACME_EMAIL }}
