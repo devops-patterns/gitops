@@ -54,6 +54,26 @@
     groups: docker
     append: true
 
+# CI ships each project's compose/.env.base here via scp (no sudo), so the deploy
+# user must own the base dir. Infra stacks (traefik/monitoring) stay in /opt/<name>;
+# app stacks live under /opt/stacks/<project>.
+- name: Create stacks base directory owned by deploy user
+  ansible.builtin.file:
+    path: /opt/stacks
+    state: directory
+    owner: "{{ deploy_user }}"
+    group: "{{ deploy_user }}"
+    mode: "0755"
+
+- name: Create per-project stack directories
+  ansible.builtin.file:
+    path: "/opt/stacks/{{ item }}"
+    state: directory
+    owner: "{{ deploy_user }}"
+    group: "{{ deploy_user }}"
+    mode: "0755"
+  loop: "{{ active_projects | default([]) }}"
+
 # Human operators need docker access for debugging (logs, ps, exec). Matches the
 # admin_users created in the common role; skip entries with no usable key.
 - name: Add admin users to docker group
