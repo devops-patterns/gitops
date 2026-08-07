@@ -1,5 +1,5 @@
-# borgmatic-конфиг проекта {{ project_name }}. Схема borgmatic 1.8+ (плоская).
-# Для borgmatic <1.8 ключи надо завернуть в location:/storage:/retention:/hooks:.
+# borgmatic-конфиг проекта {{ project_name }}. Схема borgmatic 1.9+ (плоская,
+# хуки через commands:). Для <1.8 ключи заворачивают в location:/retention:/hooks:.
 #
 # Репозитории БЕЗ шифрования (--encryption=none) — пароля нет. Remote — append-only:
 # писать можно, удалять нельзя; ретеншен remote делает сам backup-сервер.
@@ -20,10 +20,18 @@ keep_daily: {{ backup_keep_daily }}
 keep_weekly: {{ backup_keep_weekly }}
 keep_monthly: {{ backup_keep_monthly }}
 
-# БД в контейнере — дампим сами перед бэкапом. Креды из контейнера, gitops их не хранит.
-before_backup:
-    - {{ backup_base_dir }}/bin/dump-db.sh {{ project_name }}
-
-# После бэкапа обновляем plain-копию последнего дампа для простого scp (без borg/пароля).
-after_backup:
-    - {{ backup_base_dir }}/bin/update-latest.sh {{ project_name }}
+# Хуки borgmatic 1.9+ (единый список commands: вместо устаревших
+# before_backup/after_backup). when: [create] — привязка к действию create.
+commands:
+    # БД в контейнере — дампим сами перед бэкапом. Креды из контейнера, gitops их не хранит.
+    - before: action
+      when:
+          - create
+      run:
+          - {{ backup_base_dir }}/bin/dump-db.sh {{ project_name }}
+    # После бэкапа обновляем plain-копию последнего дампа для простого scp (без borg/пароля).
+    - after: action
+      when:
+          - create
+      run:
+          - {{ backup_base_dir }}/bin/update-latest.sh {{ project_name }}
