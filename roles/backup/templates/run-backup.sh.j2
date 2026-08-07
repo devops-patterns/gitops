@@ -4,8 +4,13 @@
 set -euo pipefail
 export BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=yes
 
-PROJECT="${1:?usage: run-backup.sh <project>}"
+PROJECT="${1:?usage: run-backup.sh <project> [kind]}"
+KIND="${2:-}"
 CFG="/etc/borgmatic.d/${PROJECT}.yaml"
+
+# Метка типа бэкапа в имени архива (см. archive_name_format в конфиге):
+# пусто у планового, напр. "predeploy" у pre-deploy. Пустой KIND → пустой префикс.
+export BACKUP_KIND="${KIND:+_$KIND}"
 
 borgmatic --config "$CFG" create --verbosity 1
 borgmatic --config "$CFG" prune compact --repository local --verbosity 1

@@ -15,6 +15,14 @@ repositories:
 
 ssh_command: ssh -i {{ backup_borg_ssh_key_path }} -o StrictHostKeyChecking=yes
 
+# Имя архива: <env>_<project>[_<kind>]_<дата>. ${BACKUP_KIND} задаёт вызывающий
+# (run-backup.sh): пусто у планового бэкапа, "_predeploy" у pre-deploy из деплоя.
+# borgmatic сам интерполирует ${...} в рантайме; {now} остаётся плейсхолдером borg.
+archive_name_format: "{{ env }}_{{ project_name }}${BACKUP_KIND:-}_{now}"
+# Прун/листинг всегда охватывают ВСЕ архивы этого env+project (любого kind) —
+# иначе прун при pre-deploy смотрел бы только на predeploy-бакет.
+match_archives: "sh:{{ env }}_{{ project_name }}_*"
+
 # Ретеншен (применяется prune'ом; на remote его гоняет backup-сервер).
 keep_daily: {{ backup_keep_daily }}
 keep_weekly: {{ backup_keep_weekly }}
