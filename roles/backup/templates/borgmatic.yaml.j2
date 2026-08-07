@@ -24,6 +24,7 @@ archive_name_format: "{{ env }}_{{ project_name }}${BACKUP_KIND:-}_{now}"
 match_archives: "sh:{{ env }}_{{ project_name }}_*"
 
 # Ретеншен (применяется prune'ом; на remote его гоняет backup-сервер).
+keep_hourly: {{ backup_keep_hourly }}
 keep_daily: {{ backup_keep_daily }}
 keep_weekly: {{ backup_keep_weekly }}
 keep_monthly: {{ backup_keep_monthly }}

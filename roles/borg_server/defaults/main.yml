@@ -9,6 +9,7 @@ borg_server_repos_dir: /home/borg/repos
 borg_server_client_pubkeys: []
 
 # Ретеншен: этот сервер — единственная точка с правом удаления.
+borg_server_keep_hourly: 12
 borg_server_keep_daily: 7
 borg_server_keep_weekly: 4
 borg_server_keep_monthly: 6

@@ -11,9 +11,13 @@ borg_server_client_pubkeys:
     key: "{{ lookup('env', 'BORG_RESTORE_SSH_PUBLIC_KEY') }}"
 
 # Ретеншен (этот сервер — единственная точка с правом удаления)
+borg_server_keep_hourly: 12
 borg_server_keep_daily: 7
 borg_server_keep_weekly: 4
 borg_server_keep_monthly: 6
+
+# Прун remote ежечасно в :10 — после часового бэкапа в :00 (без гонки прун↔пуш).
+borg_server_prune_schedule: "10 * * * *"
 
 # Человек-оператор на backup-сервере (аккаунт admin, вход только по ключу, sudo).
 # Заводится provision-backup-server.yml через общий таск common/admin-users.

@@ -21,4 +21,4 @@ domains:
 # Backup (production only). Частота бэкапа именно этого проекта — cron-строка;
 # по ней borgmatic-cron снимает бэкап. Ретеншен задаётся глобально в group_vars
 # (backup_keep_daily/weekly/monthly), remote чистит сам backup-сервер.
-backup_schedule: "0 2 * * *"  # ежедневно в 2:00
+backup_schedule: "0 * * * *"  # ежечасно, в начале часа

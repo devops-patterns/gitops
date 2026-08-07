@@ -12,6 +12,7 @@ for repo in "$REPOS_DIR"/*/; do
     [ -f "${repo}config" ] || continue
     echo "[$(date -Iseconds)] prune ${repo}"
     borg prune --list \
+        --keep-hourly {{ borg_server_keep_hourly }} \
         --keep-daily {{ borg_server_keep_daily }} \
         --keep-weekly {{ borg_server_keep_weekly }} \
         --keep-monthly {{ borg_server_keep_monthly }} \
