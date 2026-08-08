@@ -8,9 +8,10 @@ PROJECT="${1:?usage: run-backup.sh <project> [kind]}"
 KIND="${2:-}"
 CFG="/etc/borgmatic.d/${PROJECT}.yaml"
 
-# Метка типа бэкапа в имени архива (см. archive_name_format в конфиге):
-# пусто у планового, напр. "predeploy" у pre-deploy. Пустой KIND → пустой префикс.
-export BACKUP_KIND="${KIND:+_$KIND}"
+# Имя архива: <env>_<project>_<дата>[_<kind>]. KIND пуст у планового бэкапа,
+# "predeploy" у pre-deploy из деплоя. {now} — плейсхолдер borg. Имя задаём флагом
+# --archive-name-format (borgmatic 1.9 не интерполирует ${...} в конфиге).
+ARCHIVE_NAME="{{ env }}_${PROJECT}_{now}${KIND:+_$KIND}"
 
-borgmatic --config "$CFG" create --verbosity 1
+borgmatic --config "$CFG" --archive-name-format "$ARCHIVE_NAME" create --verbosity 1
 borgmatic --config "$CFG" prune compact --repository local --verbosity 1
