@@ -5,7 +5,7 @@
 за дрейфом не следит и не деплоит его: `docker stack deploy` делает CI проекта.
 
 Файлы:
-- `docker-compose.yml` — стек (app, worker, scheduler, db, redis) со всей
+- `docker-compose.yml` — стек (app, queue, scheduler, db, redis) со всей
   zero-downtime-обвязкой.
 - `.env.example` — единственный источник конфига приложения.
 - `.github/workflows/deploy.yml` — пример CI (создание секретов + деплой).
@@ -124,17 +124,17 @@ Rolling update в Swarm работает только при совпадени�
 стороне инфры (gitops), часть на стороне образа.
 
 **В этом compose:**
-- `update_config.order: start-first` на `app`/`worker` — новый контейнер поднимается
+- `update_config.order: start-first` на `app`/`queue` — новый контейнер поднимается
   до остановки старого.
 - `update_config.order: stop-first` на `scheduler` — наоборот, чтобы на раскатке не
   крутились два `schedule:work` и задачи не запустились дважды.
 - Traefik healthcheck (`/up`, `interval=1s`) — трафик не уходит в неготовую реплику.
 - retry-middleware (`attempts=4`, `initialInterval=50ms`) — запрос, попавший в
   гасящуюся реплику, прозрачно повторяется на живой.
-- `worker`/`scheduler` — `restart_policy.condition: any`: `queue:work --max-time` и
+- `queue`/`scheduler` — `restart_policy.condition: any`: `queue:work --max-time` и
   `schedule:work` штатно выходят с кодом 0; при `on-failure` Swarm не перезапустил бы
   их и сервис деградировал бы в «однократный».
-- `worker.stop_grace_period: 120s` — покрывает самый долгий job (подними выше самого
+- `queue.stop_grace_period: 120s` — покрывает самый долгий job (подними выше самого
   большого `$timeout` среди job-классов).
 
 **Должно быть в образе Laravel:**

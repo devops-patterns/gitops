@@ -39,8 +39,24 @@ fi
 DB_USER="$(docker exec "$CID" printenv POSTGRES_USER)"
 DB_NAME="$(docker exec "$CID" printenv POSTGRES_DB)"
 
+# Запоминаем текущее число реплик, чтобы вернуть ровно столько после restore
+# (а не хардкод =1) — и поднять сервисы даже при ошибке (иначе останутся в 0).
+SERVICES=("${PROJECT}_app" "${PROJECT}_queue" "${PROJECT}_scheduler")
+declare -A REPLICAS
+for svc in "${SERVICES[@]}"; do
+    REPLICAS[$svc]="$(docker service inspect "$svc" \
+        --format '{{ '{{' }}.Spec.Mode.Replicated.Replicas{{ '}}' }}' 2>/dev/null || true)"
+done
+restore_replicas() {
+    for svc in "${SERVICES[@]}"; do
+        docker service scale "${svc}=${REPLICAS[$svc]:-1}" >/dev/null || true
+    done
+}
+
 # Останавливаем приложение, чтобы никто не писал в БД во время восстановления.
-docker service scale "${PROJECT}_app=0" "${PROJECT}_worker=0" "${PROJECT}_scheduler=0" || true
+# trap апгрейдим ПОСЛЕ scale-0: вернуть реплики и штатно, и при ошибке.
+docker service scale "${PROJECT}_app=0" "${PROJECT}_queue=0" "${PROJECT}_scheduler=0" || true
+trap 'restore_replicas; rm -rf "$TMP"' EXIT
 sleep 5
 
 docker exec "$CID" psql -U "$DB_USER" -c \
@@ -56,8 +72,8 @@ if [ -d "$STORAGE_SRC" ]; then
     rsync -a --delete "${STORAGE_SRC}/" "${VOL}/"
 fi
 
-# Поднимаем сервисы и прогоняем миграции.
-docker service scale "${PROJECT}_app=1" "${PROJECT}_worker=1" "${PROJECT}_scheduler=1"
+# Поднимаем сервисы (к исходному числу реплик) и прогоняем миграции.
+restore_replicas
 
 APP_CID=""
 for _ in $(seq 1 30); do

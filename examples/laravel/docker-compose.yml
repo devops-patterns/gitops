@@ -74,7 +74,7 @@ services:
         - "traefik.http.services.laravel.loadbalancer.healthcheck.interval=1s"
         - "traefik.http.services.laravel.loadbalancer.healthcheck.timeout=500ms"
 
-  worker:
+  queue:
     image: *app-image
     command: php artisan queue:work --sleep=3 --tries=3 --max-time=3600
     secrets: *app-secrets
@@ -114,7 +114,7 @@ services:
         order: stop-first
         failure_action: rollback
         monitor: 10s
-      # schedule:work тоже завершается с кодом 0 — см. worker.
+      # schedule:work тоже завершается с кодом 0 — см. queue.
       restart_policy:
         condition: any
         delay: 5s
