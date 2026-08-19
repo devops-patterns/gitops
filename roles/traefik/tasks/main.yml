@@ -21,6 +21,9 @@
       - "{{ traefik_dashboard_password }}"
   register: traefik_htpasswd
   changed_when: false
+  # Хеш нужен и в --check (иначе следующий шаг падает на пустом stdout);
+  # команда read-only (changed_when: false), безопасно гонять в dry-run.
+  check_mode: false
   when:
     - traefik_dashboard_enabled | bool
     - traefik_dashboard_password | length > 0
