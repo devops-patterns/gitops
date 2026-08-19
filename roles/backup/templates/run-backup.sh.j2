@@ -4,14 +4,29 @@
 set -euo pipefail
 export BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=yes
 
-PROJECT="${1:?usage: run-backup.sh <project> [kind]}"
+PROJECT="${1:?usage: run-backup.sh <project> [kind] [version]}"
 KIND="${2:-}"
+VERSION="${3:-}"
 CFG="/etc/borgmatic.d/${PROJECT}.yaml"
+LOCAL_REPO="{{ backup_base_dir }}/borg/${PROJECT}"
 
-# Имя архива: <env>_<project>_<дата>[_<kind>]. KIND пуст у планового бэкапа,
-# "predeploy" у pre-deploy из деплоя. {now} — плейсхолдер borg. Имя задаём флагом
-# --archive-name-format (borgmatic 1.9 не интерполирует ${...} в конфиге).
-ARCHIVE_NAME="{{ env }}_${PROJECT}_{now}${KIND:+_$KIND}"
+# Имя архива. Плановый бэкап: <env>_<project>_<дата>. Точка отката (kind=rollback,
+# из деплоя, VERSION вида v1.2.3): <env>_<project>_v1.2.3_<дата> — префикс v отделяет
+# её от плановых (те начинаются с даты), дата — тай-брейкер уникальности borg. {now} —
+# плейсхолдер borg. Имя задаём флагом --archive-name-format (borgmatic 1.9 не ${...}).
+if [ "$KIND" = rollback ] && [ -n "$VERSION" ]; then
+    ARCHIVE_NAME="{{ env }}_${PROJECT}_${VERSION}_{now}"
+else
+    ARCHIVE_NAME="{{ env }}_${PROJECT}_{now}"
+fi
 
 borgmatic --config "$CFG" --archive-name-format "$ARCHIVE_NAME" create --verbosity 1
-borgmatic --config "$CFG" prune compact --repository local --verbosity 1
+
+if [ "$KIND" = rollback ] && [ -n "$VERSION" ]; then
+    # У точек отката своя ретенция (последние 10), отдельно от планового hourly-пруна:
+    # его match_archives их не трогает, поэтому чистим сырым borg по local-репо.
+    borg prune --list --keep-last 10 --glob-archives "{{ env }}_${PROJECT}_v*" "$LOCAL_REPO"
+    borg compact "$LOCAL_REPO"
+else
+    borgmatic --config "$CFG" prune compact --repository local --verbosity 1
+fi

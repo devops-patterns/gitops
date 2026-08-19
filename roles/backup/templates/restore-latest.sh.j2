@@ -1,6 +1,8 @@
 #!/bin/bash
-# Восстановление ПОСЛЕДНЕГО бэкапа ОДНОГО проекта. Один проект за раз.
-#   restore-latest.sh <project>
+# Восстановление бэкапа ОДНОГО проекта. Один проект за раз.
+#   restore-latest.sh <project> [version]
+# Без version — ПОСЛЕДНИЙ архив (плановый сид staging). С version (напр. v1.2.3) —
+# новейшая точка отката этой версии: <env>_<project>_v1.2.3_<дата>.
 # Прод читает локальный репо, staging — remote (append-only, удалять нельзя).
 # Пароля нет — репозитории без шифрования. Креды БД берём из контейнера.
 set -euo pipefail
@@ -9,15 +11,21 @@ export BORG_UNKNOWN_UNENCRYPTED_REPO_ACCESS_IS_OK=yes
 export BORG_RSH="{{ borg_restore_rsh }}"
 {% endif %}
 
-PROJECT="${1:?usage: restore-latest.sh <project>}"
+PROJECT="${1:?usage: restore-latest.sh <project> [version]}"
+VERSION="${2:-}"
 REPO="{{ borg_restore_repo_base }}/${PROJECT}"
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-ARCHIVE="$(borg list --last 1 --short "$REPO")"
+# Глоб env-агностичен (*_): staging тянет из remote, где архивы всё равно production_*.
+if [ -n "$VERSION" ]; then
+    ARCHIVE="$(borg list --last 1 --short --glob-archives "*_${PROJECT}_${VERSION}_*" "$REPO")"
+else
+    ARCHIVE="$(borg list --last 1 --short "$REPO")"
+fi
 if [ -z "$ARCHIVE" ]; then
-    echo "ERROR: no archives in $REPO" >&2
+    echo "ERROR: no archives in $REPO${VERSION:+ for version $VERSION}" >&2
     exit 1
 fi
 echo "Restoring ${PROJECT} from ${REPO}::${ARCHIVE}"

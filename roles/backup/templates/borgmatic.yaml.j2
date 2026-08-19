@@ -15,13 +15,14 @@ repositories:
 
 ssh_command: ssh -i {{ backup_borg_ssh_key_path }} -o StrictHostKeyChecking=yes
 
-# Имя архива: <env>_<project>_<дата> — плановый бэкап. Метку pre-deploy подставляет
-# run-backup.sh флагом --archive-name-format (borgmatic 1.9 не разворачивает ${...}
-# в этом поле). {now} — плейсхолдер borg, его borgmatic подставляет сам.
+# Имя архива: <env>_<project>_<дата> — плановый бэкап. Точку отката (v<version>)
+# подставляет run-backup.sh флагом --archive-name-format (borgmatic 1.9 не разворачивает
+# ${...} в этом поле). {now} — плейсхолдер borg, его borgmatic подставляет сам.
 archive_name_format: "{{ env }}_{{ project_name }}_{now}"
-# Прун/листинг всегда охватывают ВСЕ архивы этого env+project (любого kind) —
-# иначе прун при pre-deploy смотрел бы только на predeploy-бакет.
-match_archives: "sh:{{ env }}_{{ project_name }}_*"
+# Плановый прун/листинг — только архивы, начинающиеся с даты (<env>_<project>_20…).
+# Точки отката (<env>_<project>_v…) сюда НЕ попадают: у них своя ретенция в run-backup.sh,
+# иначе hourly-прун снёс бы их раньше, чем понадобятся для отката.
+match_archives: "sh:{{ env }}_{{ project_name }}_[0-9]*"
 
 # Ретеншен (применяется prune'ом; на remote его гоняет backup-сервер).
 keep_hourly: {{ backup_keep_hourly }}
